@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dispensa" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Dispensa & Cucina</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { background: #0a0a0a; color: #e8ddd0; min-height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <script type="text/babel" data-presets="react">
+const { useState, useMemo, useEffect, useCallback, useRef } = React;
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+function getFutureDate(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().split("T")[0];
+}
+function daysUntil(dateStr) {
+  const today = new Date(); today.setHours(0,0,0,0);
+  return Math.ceil((new Date(dateStr) - today) / 86400000);
+}
+function expiryColor(dateStr) {
+  const d = daysUntil(dateStr);
+  if (d < 0) return "#f87171";
+  if (d <= 2) return "#fb923c";
+  if (d <= 7) return "#facc15";
+  return "#4ade80";
+}
+
+const CATEGORIES = ["Latticini","Verdure","Frutta","Carne","Pesce","Cereali","Panetteria","Dispensa","Bevande","Surgelati","Altro"];
+
+const SAMPLE_PANTRY = [
+  { id:1,  name:"Petto di pollo", quantity:"500g",  category:"Carne",        expiry: getFutureDate(-3) },
+  { id:2,  name:"Spinaci",        quantity:"1 busta",  category:"Verdure",  expiry: getFutureDate(2)  },
+  { id:3,  name:"Uova",           quantity:"6",      category:"Latticini",expiry: getFutureDate(3)  },
+  { id:4,  name:"Pane",          quantity:"1 filone", category:"Panetteria",      expiry: getFutureDate(4)  },
+  { id:5,  name:"Latte",           quantity:"1L",     category:"Latticini",expiry: getFutureDate(5)  },
+  { id:6,  name:"Pomodori",       quantity:"4",      category:"Verdure",  expiry: getFutureDate(6)  },
+  { id:7,  name:"Formaggio Cheddar", quantity:"200g",   category:"Latticini",expiry: getFutureDate(14) },
+  { id:8,  name:"Aglio",         quantity:"1 testa", category:"Verdure",  expiry: getFutureDate(30) },
+  { id:9,  name:"Pasta",          quantity:"400g",   category:"Cereali",      expiry: getFutureDate(180)},
+  { id:10, name:"Olio d'oliva",      quantity:"500ml",  category:"Dispensa",      expiry: getFutureDate(365)},
+];
+
+const SAMPLE_GROCERY = [
+  { id:101, name:"Mele",          quantity:"6",      category:"Frutta",       checked:false },
+  { id:102, name:"Yogurt greco",    quantity:"2",      category:"Latticini", checked:false },
+  { id:103, name:"Succo d'arancia",    quantity:"1L",     category:"Bevande",    checked:false },
+  { id:104, name:"Pane a lievitazione naturale", quantity:"1 filone", category:"Panetteria",       checked:false },
+  { id:105, name:"Filetto di salmone",   quantity:"300g",   category:"Pesce",      checked:true  },
+  { id:106, name:"Bananas",         quantity:"5",      category:"Frutta",       checked:false },
+  { id:107, name:"Burro",          quantity:"250g",   category:"Latticini", checked:false },
+  { id:108, name:"Acqua frizzante", quantity:"6",      category:"Bevande",    checked:true  },
+  { id:109, name:"Riso integrale",      quantity:"1kg",    category:"Cereali",       checked:false },
+  { id:110, name:"Peperoni",    quantity:"3",      category:"Verdure",   checked:false },
+  { id:111, name:"Latte di mandorla",     quantity:"500ml",  category:"Bevande",    checked:false },
+  { id:112, name:"Cosce di pollo",  quantity:"4",      category:"Carne",         checked:false },
+];
+const IS = { // input style
+  background:"#0d0d0d", border:"1px solid #2a2a2a", borderRadius:8,
+  padding:"9px 12px", color:"#e8ddd0", fontSize:15,
+  fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif",
+  outline:"none", width:"100%", boxSizing:"border-box",
+};
+const PB = { // primary button
+  background:"#c9a96e", color:"#0a0a0a", border:"none", borderRadius:8,
+  padding:"9px 22px", fontSize:13, fontWeight:700, letterSpacing:"0.09em",
+  textTransform:"uppercase", cursor:"pointer",
+  fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif",
+};
+const GB = { // ghost button
+  background:"none", color:"#666", border:"1px solid #252525", borderRadius:8,
+  padding:"9px 18px", fontSize:13, cursor:"pointer",
+  fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif",
+};
+
+function ExpiryDot({ dateStr }) {
+  return <span style={{ display:"inline-block", width:8, height:8, borderRadius:"50%", background: expiryColor(dateStr), flexShrink:0 }} />;
+}
+function ExpiryBadge({ dateStr }) {
+  const d = daysUntil(dateStr);
+  const c = expiryColor(dateStr);
+  const label = d < 0 ? "Scaduto" : d === 0 ? "Oggi" : `${d}d`;
+  return <span style={{ background:c+"22", color:c, border:`1px solid ${c}55`, borderRadius:6, padding:"2px 8px", fontSize:12, fontWeight:700, letterSpacing:"0.05em", fontFamily:"monospace" }}>{label}</span>;
+}
+
+// ─── UNDO TOAST ───────────────────────────────────────────────────────────────
+function UndoToast({ message, onUndo, onDismiss }) {
+  useEffect(() => {
+    const t = setTimeout(onDismiss, 4000);
+    return () => clearTimeout(t);
+  }, [onDismiss]);
+  return (
+    <div style={{ position:"fixed", bottom:28, left:"50%", transform:"translateX(-50%)", zIndex:9999, background:"#1e1e1e", border:"1px solid #333", borderRadius:12, padding:"12px 20px", display:"flex", alignItems:"center", gap:14, boxShadow:"0 8px 32px rgba(0,0,0,0.7)", fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif", animation:"slideUp 0.2s ease" }}>
+      <style>{`@keyframes slideUp{from{opacity:0;transform:translateX(-50%) translateY(12px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}`}</style>
+      <span style={{ fontSize:12, color:"#888" }}>{message}</span>
+      <button onClick={onUndo} style={{ background:"#c9a96e18", border:"1px solid #c9a96e", borderRadius:6, color:"#c9a96e", cursor:"pointer", fontSize:13, padding:"4px 12px", fontWeight:600, fontFamily:"inherit" }}>Undo</button>
+      <button onClick={onDismiss} style={{ background:"none", border:"none", color:"#444", cursor:"pointer", fontSize:13, lineHeight:1, padding:"0 2px" }}>✕</button>
+    </div>
+  );
+}
+function Overlay({ title, emoji, onClose, children }) {
+  useEffect(() => {
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = ""; };
+  }, []);
+  return (
+    <div style={{
+      position:"fixed", inset:0, zIndex:1000,
+      background:"rgba(8,8,8,0.97)",
+      display:"flex", flexDirection:"column",
+      animation:"fadeIn 0.2s ease",
+    }}>
+      <style>{`
+        @keyframes fadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+        @media(max-width:600px){
+          .dashboard-row{flex-direction:column!important;}
+          .overlay-content{padding:16px!important;}
+          .overlay-topbar{padding:16px!important;}
+          .col-headers{display:none!important;}
+        }
+      `}</style>
+      {/* Top bar */}
+      <div className="overlay-topbar" style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"20px 32px", borderBottom:"1px solid #1e1e1e", flexShrink:0 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:14 }}>
+          <span style={{ fontSize:22 }}>{emoji}</span>
+          <span style={{ fontSize:16, letterSpacing:"0.1em", textTransform:"uppercase", color:"#e8ddd0", fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>{title}</span>
+        </div>
+        <button onClick={onClose} style={{ background:"#1a1a1a", border:"1px solid #2a2a2a", borderRadius:8, color:"#888", cursor:"pointer", fontSize:16, padding:"8px 16px", letterSpacing:"0.06em", fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>← Indietro</button>
+      </div>
+      {/* Scrollable content */}
+      <div style={{ flex:1, overflowY:"auto", padding:"28px 32px" }}>
+        <div style={{ maxWidth:860, margin:"0 auto" }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ─── PANTRY FULL VIEW ─────────────────────────────────────────────────────────
+// Detect if a quantity string is a countable unit (not weight/volume)
+function isCountable(quantityStr) {
+  if (!quantityStr) return false;
+  const q = quantityStr.toLowerCase().trim();
+  // If it contains a weight/volume unit → NOT countable
+  const measuredPattern = /\d\s*(g|kg|mg|ml|l|cl|dl|oz|lb|lbs|litre|liter|litres|liters|gram|grams|milligram|milliliter|millilitre)\b/;
+  if (measuredPattern.test(q)) return false;
+  // Must start with a number to be countable
+  return /^\d/.test(q);
+}
+
+// Parse the numeric part from a quantity string like "6", "1 filone", "3 bags"
+function parseCount(quantityStr) {
+  const match = String(quantityStr).match(/^(\d+(\.\d+)?)/);
+  return match ? parseFloat(match[1]) : null;
+}
+
+// Rebuild quantity string after changing the number
+function rebuildQuantity(quantityStr, newNum) {
+  return String(quantityStr).replace(/^(\d+(\.\d+)?)/, String(newNum));
+}
+
+function PantryFull({ pantry, setPantry, setGroceryList, showToast }) {
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm]   = useState({});
+  const [newItem, setNewItem]     = useState({ name:"", quantity:"", category:"Altro", expiry:getFutureDate(7) });
+  const [showAdd, setShowAdd]     = useState(false);
+  const [sortBy, setSortBy]       = useState("expiry");
+  const [sortDir, setSortDir]     = useState("asc");
+  const [filterCat, setFilterCat] = useState("Tutto");
+  const [search, setSearch]       = useState("");
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [showCatMenu, setShowCatMenu]   = useState(false);
+
+  useEffect(() => {
+    return () => { setSortBy("expiry"); setSortDir("asc"); setFilterCat("Tutto"); setSearch(""); };
+  }, []);
+
+  function moveToGrocery(item) {
+    setPantry(p => p.filter(i => i.id !== item.id));
+    setGroceryList(g => [...g, { id: Date.now(), name: item.name, quantity: item.quantity, category: item.category, checked: false }]);
+  }
+
+  function adjustCount(item, delta) {
+    const current = parseCount(item.quantity);
+    if (current === null) return;
+    const next = current + delta;
+    if (next <= 0) {
+      moveToGrocery({ ...item, quantity: "1" });
+    } else {
+      setPantry(p => p.map(i => i.id === item.id ? { ...i, quantity: rebuildQuantity(item.quantity, next) } : i));
+    }
+  }
+
+  const usedCategories = useMemo(() => ["Tutto", ...Array.from(new Set(pantry.map(i => i.category)))], [pantry]);
+
+  const displayed = useMemo(() => {
+    let items = filterCat === "Tutto" ? [...pantry] : pantry.filter(i => i.category === filterCat);
+    if (search.trim()) items = items.filter(i => i.name.toLowerCase().includes(search.trim().toLowerCase()));
+    items.sort((a, b) => {
+      let va, vb;
+      if (sortBy === "expiry")    { va = new Date(a.expiry); vb = new Date(b.expiry); }
+      else if (sortBy === "name") { va = a.name.toLowerCase(); vb = b.name.toLowerCase(); }
+      else                        { va = a.category.toLowerCase(); vb = b.category.toLowerCase(); }
+      if (va < vb) return sortDir === "asc" ? -1 : 1;
+      if (va > vb) return sortDir === "asc" ? 1 : -1;
+      return 0;
+    });
+    return items;
+  }, [pantry, sortBy, sortDir, filterCat, search]);
+
+  function toggleSort(field) {
+    if (sortBy === field) setSortDir(d => d === "asc" ? "desc" : "asc");
+    else { setSortBy(field); setSortDir("asc"); }
+    setShowSortMenu(false);
+  }
+
+  const sortLabel = { expiry:"Data scadenza", name:"Nome", category:"Categoria" }[sortBy];
+  const sortArrow = sortDir === "asc" ? "↑" : "↓";
+
+  return (
+    <div>
+      {/* Search bar */}
+      <div style={{ position:"relative", marginBottom:14 }}>
+        <span style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", color:"#444", fontSize:13, pointerEvents:"none" }}>🔍</span>
+        <input
+          placeholder="Cerca in dispensa..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ ...IS, paddingLeft:36, width:"100%", boxSizing:"border-box" }}
+        />
+        {search && (
+          <button onClick={() => setSearch("")} style={{ position:"absolute", right:10, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", color:"#555", cursor:"pointer", fontSize:13, lineHeight:1 }}>✕</button>
+        )}
+      </div>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18 }}>
+        <span style={{ color:"#555", fontSize:15 }}>{displayed.length} voce{displayed.length!==1?"":""}{filterCat!=="Tutto"?` · ${filterCat}`:""}{search?` · "${search}"`:""}</span>
+        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+          {/* Category filter */}
+          <div style={{ position:"relative" }}>
+            <button onClick={()=>{ setShowCatMenu(v=>!v); setShowSortMenu(false); }} style={{ ...GB, padding:"7px 14px", fontSize:15, display:"flex", alignItems:"center", gap:6, color: filterCat!=="Tutto" ? "#c9a96e" : "#888", border: filterCat!=="Tutto" ? "1px solid #c9a96e44" : "1px solid #252525" }}>
+              <span>⊟</span> {filterCat === "Tutto" ? "Categoria" : filterCat}
+            </button>
+            {showCatMenu && (
+              <div style={{ position:"absolute", top:"calc(100% + 6px)", right:0, background:"#161616", border:"1px solid #2a2a2a", borderRadius:10, zIndex:100, minWidth:160, overflow:"hidden", boxShadow:"0 8px 24px rgba(0,0,0,0.5)" }}>
+                {usedCategories.map(cat => (
+                  <button key={cat} onClick={()=>{ setFilterCat(cat); setShowCatMenu(false); }} style={{ display:"block", width:"100%", background: filterCat===cat ? "#c9a96e18" : "none", border:"none", borderBottom:"1px solid #1e1e1e", color: filterCat===cat ? "#c9a96e" : "#888", padding:"10px 16px", textAlign:"left", cursor:"pointer", fontSize:12, fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+                    {filterCat===cat ? "✓ " : ""}{cat}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {/* Sort button */}
+          <div style={{ position:"relative" }}>
+            <button onClick={()=>{ setShowSortMenu(v=>!v); setShowCatMenu(false); }} style={{ ...GB, padding:"7px 14px", fontSize:15, display:"flex", alignItems:"center", gap:6 }}>
+              <span>{sortArrow}</span> Ordina: {sortLabel}
+            </button>
+            {showSortMenu && (
+              <div style={{ position:"absolute", top:"calc(100% + 6px)", right:0, background:"#161616", border:"1px solid #2a2a2a", borderRadius:10, zIndex:100, minWidth:160, overflow:"hidden", boxShadow:"0 8px 24px rgba(0,0,0,0.5)" }}>
+                {[["expiry","Data scadenza"],["name","Nome"],["category","Categoria"]].map(([key,label]) => (
+                  <button key={key} onClick={()=>toggleSort(key)} style={{ display:"block", width:"100%", background: sortBy===key ? "#c9a96e18" : "none", border:"none", borderBottom:"1px solid #1e1e1e", color: sortBy===key ? "#c9a96e" : "#888", padding:"10px 16px", textAlign:"left", cursor:"pointer", fontSize:12, fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+                    {sortBy===key ? (sortDir==="asc"?"↑ ":"↓ ") : "  "}{label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button onClick={() => setShowAdd(!showAdd)} style={PB}>+ Aggiungi</button>
+        </div>
+      </div>
+      {showAdd && (
+        <div style={{ background:"#111", border:"1px solid #252525", borderRadius:12, padding:18, marginBottom:18 }}>
+          <p style={{ margin:"0 0 12px", fontSize:12, letterSpacing:"0.13em", textTransform:"uppercase", color:"#c9a96e" }}>Nuovo Articolo</p>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr 1fr", gap:8, marginBottom:12 }}>
+            <input placeholder="Nome"     value={newItem.name}     onChange={e=>setNewItem(n=>({...n,name:e.target.value}))}     style={IS}/>
+            <input placeholder="Qtà"      value={newItem.quantity} onChange={e=>setNewItem(n=>({...n,quantity:e.target.value}))} style={IS}/>
+            <select value={newItem.category} onChange={e=>setNewItem(n=>({...n,category:e.target.value}))} style={IS}>
+              {CATEGORIES.map(c=><option key={c}>{c}</option>)}
+            </select>
+            <input type="date" value={newItem.expiry} onChange={e=>setNewItem(n=>({...n,expiry:e.target.value}))} style={IS}/>
+          </div>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>{ if(!newItem.name.trim())return; setPantry(p=>[...p,{...newItem,id:Date.now()}]); setNewItem({name:"",quantity:"",category:"Altro",expiry:getFutureDate(7)}); setShowAdd(false); }} style={PB}>Aggiungi</button>
+            <button onClick={()=>setShowAdd(false)} style={GB}>Annulla</button>
+          </div>
+        </div>
+      )}
+      <div style={{ display:"flex", flexDirection:"column", gap:3 }}>
+        {/* Column headers */}
+        <div style={{ display:"flex", alignItems:"center", gap:12, padding:"0 16px 10px", borderBottom:"1px solid #2a2a2a", marginBottom:4 }}>
+          <span style={{ width:20, flexShrink:0 }} />
+          <span style={{ width:8, flexShrink:0 }} />
+          <span style={{ flex:2, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Prodotto</span>
+          <span style={{ flex:1.4, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Quantità</span>
+          <span style={{ flex:1.5, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Category</span>
+          <span style={{ flex:1, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Expiry</span>
+          <span style={{ width:52, flexShrink:0 }} />
+        </div>
+        {displayed.map(item => {
+          const countable = isCountable(item.quantity);
+          const count     = countable ? parseCount(item.quantity) : null;
+          return (
+            <div key={item.id} style={{ background:"#111", border:"1px solid #1c1c1c", borderRadius:10, padding:"12px 16px", display:"flex", alignItems:"center", gap:12 }}>
+              {editingId===item.id ? (
+                <>
+                  <span style={{ width:20, flexShrink:0 }}/>
+                  <span style={{ width:8,  flexShrink:0 }}/>
+                  <input value={editForm.name}     onChange={e=>setEditForm(f=>({...f,name:e.target.value}))}     style={{...IS,flex:2}}/>
+                  <input value={editForm.quantity} onChange={e=>setEditForm(f=>({...f,quantity:e.target.value}))} style={{...IS,flex:1}}/>
+                  <select value={editForm.category} onChange={e=>setEditForm(f=>({...f,category:e.target.value}))} style={{...IS,flex:1.5}}>
+                    {CATEGORIES.map(c=><option key={c}>{c}</option>)}
+                  </select>
+                  <input type="date" value={editForm.expiry} onChange={e=>setEditForm(f=>({...f,expiry:e.target.value}))} style={{...IS,flex:1.5}}/>
+                  <button onClick={()=>{ setPantry(p=>p.map(i=>i.id===editingId?{...editForm}:i)); setEditingId(null); }} style={PB}>Save</button>
+                  <button onClick={()=>setEditingId(null)} style={GB}>✕</button>
+                </>
+              ):(
+                <>
+                  {/* Checkbox → move to grocery */}
+                  <input
+                    type="checkbox"
+                    title="Sposta nella lista della spesa"
+                    onChange={() => moveToGrocery(item)}
+                    checked={false}
+                    style={{ width:16, height:16, accentColor:"#c9a96e", cursor:"pointer", flexShrink:0 }}
+                  />
+                  <ExpiryDot dateStr={item.expiry}/>
+                  <span style={{flex:2, fontSize:15, color:"#e8ddd0"}}>{item.name}</span>
+
+                  {/* Quantity: counter for countable, plain text for measured */}
+                  {countable && count !== null ? (
+                    <div style={{ flex:1.4, display:"flex", alignItems:"center", gap:6 }}>
+                      <button onClick={()=>adjustCount(item, -1)} style={{ width:24, height:24, borderRadius:6, background:"#1a1a1a", border:"1px solid #2a2a2a", color:"#888", cursor:"pointer", fontSize:12, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, lineHeight:1 }}>−</button>
+                      <span style={{ fontSize:12, color:"#e8ddd0", minWidth:28, textAlign:"center" }}>{item.quantity}</span>
+                      <button onClick={()=>adjustCount(item, +1)} style={{ width:24, height:24, borderRadius:6, background:"#1a1a1a", border:"1px solid #2a2a2a", color:"#888", cursor:"pointer", fontSize:12, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, lineHeight:1 }}>+</button>
+                    </div>
+                  ) : (
+                    <span style={{ flex:1.4, color:"#e8ddd0", fontSize:12 }}>{item.quantity}</span>
+                  )}
+
+                  <span style={{flex:1.5}}><span style={{fontSize:13,color:"#b0a898",background:"#252525",border:"1px solid #3a3a3a",borderRadius:4,padding:"2px 8px"}}>{item.category}</span></span>
+                  <span style={{flex:1}}><ExpiryBadge dateStr={item.expiry}/></span>
+                  <button onClick={()=>{setEditingId(item.id);setEditForm({...item});}} style={{background:"none",border:"none",color:"#555",cursor:"pointer",fontSize:12}}>✎</button>
+                  <button onClick={()=>{ setPantry(p=>p.filter(i=>i.id!==item.id)); showToast(`Rimosso ${item.name}`, ()=>setPantry(p=>[...p, item])); }} style={{background:"none",border:"none",color:"#333",cursor:"pointer",fontSize:12}}>✕</button>
+                </>
+              )}
+            </div>
+          );
+        })}
+        {displayed.length === 0 && (
+          <div style={{textAlign:"center",padding:"40px 0",color:"#333"}}>
+            <p style={{fontSize:12}}>Nessun articolo in <strong style={{color:"#555"}}>{filterCat}</strong></p>
+          </div>
+        )}
+      </div>
+
+      {/* Expired items — prompt to re-add to grocery list */}
+      {pantry.filter(i => daysUntil(i.expiry) < 0).length > 0 && (
+        <div style={{ marginTop:24, background:"#f8717108", border:"1px solid #f8717130", borderRadius:12, padding:"16px 20px" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
+            <p style={{ margin:0, fontSize:13, letterSpacing:"0.1em", textTransform:"uppercase", color:"#f87171" }}>Expired Items</p>
+            <button onClick={() => {
+              const expired = pantry.filter(i => daysUntil(i.expiry) < 0);
+              setGroceryList(g => {
+                let list = [...g];
+                expired.forEach(item => {
+                  if (!list.find(g => g.name.toLowerCase() === item.name.toLowerCase())) {
+                    list.push({ id: Date.now() + Math.random(), name: item.name, quantity: item.quantity, category: item.category, checked: false });
+                  }
+                });
+                return list;
+              });
+              setPantry(p => p.filter(i => daysUntil(i.expiry) >= 0));
+            }} style={{ background:"#f8717115", border:"1px solid #f87171", borderRadius:6, color:"#f87171", cursor:"pointer", fontSize:12, padding:"4px 12px", fontWeight:600, fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+              Add all to grocery list →
+            </button>
+          </div>
+          {pantry.filter(i => daysUntil(i.expiry) < 0).map(item => (
+            <div key={item.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"4px 0" }}>
+              <span style={{ fontSize:13, color:"#f87171", flex:1 }}>{item.name}</span>
+              <span style={{ fontSize:12, color:"#555" }}>{item.quantity}</span>
+              <button onClick={() => {
+                setGroceryList(g => g.find(i=>i.name.toLowerCase()===item.name.toLowerCase()) ? g : [...g, { id:Date.now(), name:item.name, quantity:item.quantity, category:item.category, checked:false }]);
+                setPantry(p => p.filter(i => i.id !== item.id));
+              }} style={{ background:"none", border:"1px solid #f8717150", borderRadius:5, color:"#f87171", cursor:"pointer", fontSize:12, padding:"2px 8px", fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>+ Lista</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── GROCERY FULL VIEW ────────────────────────────────────────────────────────
+function GroceryFull({ groceryList, setGroceryList, setPantry, showToast }) {
+  const [newItem, setNewItem]           = useState({ name:"", quantity:"", category:"Altro" });
+  const [showAdd, setShowAdd]           = useState(false);
+  const [editingId, setEditingId]       = useState(null);
+  const [editForm, setEditForm]         = useState({});
+  const [sortBy, setSortBy]             = useState("none");
+  const [sortDir, setSortDir]           = useState("asc");
+  const [filterCat, setFilterCat]       = useState("Tutto");
+  const [search, setSearch]             = useState("");
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [showCatMenu, setShowCatMenu]   = useState(false);
+
+  useEffect(() => {
+    return () => { setSortBy("none"); setSortDir("asc"); setFilterCat("Tutto"); setSearch(""); };
+  }, []);
+
+  // Merges a grocery item into the pantry, adding quantity if same name exists
+  function mergeIntoPantry(groceryItem, pantryList) {
+    const nameMatch = pantryList.find(p => p.name.toLowerCase() === groceryItem.name.toLowerCase());
+    if (nameMatch) {
+      const existingNum = parseCount(nameMatch.quantity);
+      const incomingNum = parseCount(groceryItem.quantity);
+      if (existingNum !== null && incomingNum !== null) {
+        const merged = existingNum + incomingNum;
+        return pantryList.map(p => p.id === nameMatch.id ? { ...p, quantity: rebuildQuantity(nameMatch.quantity, merged) } : p);
+      }
+      // Both are measured (e.g. grams) — try to sum numbers even if units differ
+      return pantryList.map(p => p.id === nameMatch.id ? { ...p, quantity: nameMatch.quantity } : p);
+    }
+    // No match — add as new pantry item
+    return [...pantryList, { id: Date.now() + Math.random(), name: groceryItem.name, quantity: groceryItem.quantity, category: groceryItem.category, expiry: getFutureDate(7) }];
+  }
+
+  function adjustCount(item, delta) {
+    const current = parseCount(item.quantity);
+    if (current === null) return;
+    const next = current + delta;
+    if (next <= 0) {
+      setGroceryList(g => g.filter(i => i.id !== item.id));
+    } else {
+      setGroceryList(g => g.map(i => i.id === item.id ? { ...i, quantity: rebuildQuantity(item.quantity, next) } : i));
+    }
+  }
+
+  const usedCategories = useMemo(() => ["Tutto", ...Array.from(new Set(groceryList.map(i => i.category)))], [groceryList]);
+
+  const displayed = useMemo(() => {
+    let items = filterCat === "Tutto" ? [...groceryList] : groceryList.filter(i => i.category === filterCat);
+    if (search.trim()) items = items.filter(i => i.name.toLowerCase().includes(search.trim().toLowerCase()));
+    if (sortBy !== "none") {
+      items.sort((a, b) => {
+        let va, vb;
+        if (sortBy === "name")          { va = a.name.toLowerCase();     vb = b.name.toLowerCase(); }
+        else if (sortBy === "category") { va = a.category.toLowerCase(); vb = b.category.toLowerCase(); }
+        else if (sortBy === "status")   { va = a.checked ? 1 : 0;        vb = b.checked ? 1 : 0; }
+        if (va < vb) return sortDir === "asc" ? -1 : 1;
+        if (va > vb) return sortDir === "asc" ? 1 : -1;
+        return 0;
+      });
+    }
+    return items;
+  }, [groceryList, sortBy, sortDir, filterCat, search]);
+
+  function toggleSort(field) {
+    if (sortBy === field) setSortDir(d => d === "asc" ? "desc" : "asc");
+    else { setSortBy(field); setSortDir("asc"); }
+    setShowSortMenu(false);
+  }
+
+  const sortLabel = { none:"Predefinito", name:"Nome", category:"Categoria", status:"Stato" }[sortBy];
+  const sortArrow = sortDir === "asc" ? "↑" : "↓";
+
+  const checkedCount = groceryList.filter(i => i.checked).length;
+
+  return (
+    <div>
+      {/* Search bar */}
+      <div style={{ position:"relative", marginBottom:14 }}>
+        <span style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", color:"#444", fontSize:13, pointerEvents:"none" }}>🔍</span>
+        <input
+          placeholder="Cerca nella lista..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ ...IS, paddingLeft:36, width:"100%", boxSizing:"border-box" }}
+        />
+        {search && (
+          <button onClick={() => setSearch("")} style={{ position:"absolute", right:10, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", color:"#555", cursor:"pointer", fontSize:13, lineHeight:1 }}>✕</button>
+        )}
+      </div>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18 }}>
+        <span style={{ color:"#555", fontSize:15 }}>{groceryList.filter(i=>!i.checked).length} rimanenti{filterCat!=="Tutto"?` · ${filterCat}`:""}{search?` · "${search}"`:""}</span>
+        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+          {/* Move all checked to pantry */}
+          {checkedCount > 0 && (
+            <button onClick={() => {
+              const checked = groceryList.filter(i => i.checked);
+              setPantry(p => checked.reduce((acc, item) => mergeIntoPantry(item, acc), p));
+              setGroceryList(g => g.filter(i => !i.checked));
+            }} style={{ background:"#c9a96e18", border:"1px solid #c9a96e", borderRadius:8, color:"#c9a96e", cursor:"pointer", fontSize:15, padding:"7px 14px", whiteSpace:"nowrap", fontWeight:600, fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+              → Dispensa ({checkedCount})
+            </button>
+          )}
+          <div style={{ position:"relative" }}>
+            <button onClick={()=>{ setShowCatMenu(v=>!v); setShowSortMenu(false); }} style={{ ...GB, padding:"7px 14px", fontSize:15, display:"flex", alignItems:"center", gap:6, color: filterCat!=="Tutto" ? "#c9a96e" : "#888", border: filterCat!=="Tutto" ? "1px solid #c9a96e44" : "1px solid #252525" }}>
+              <span>⊟</span> {filterCat === "Tutto" ? "Categoria" : filterCat}
+            </button>
+            {showCatMenu && (
+              <div style={{ position:"absolute", top:"calc(100% + 6px)", right:0, background:"#161616", border:"1px solid #2a2a2a", borderRadius:10, zIndex:100, minWidth:160, overflow:"hidden", boxShadow:"0 8px 24px rgba(0,0,0,0.5)" }}>
+                {usedCategories.map(cat => (
+                  <button key={cat} onClick={()=>{ setFilterCat(cat); setShowCatMenu(false); }} style={{ display:"block", width:"100%", background: filterCat===cat ? "#c9a96e18" : "none", border:"none", borderBottom:"1px solid #1e1e1e", color: filterCat===cat ? "#c9a96e" : "#888", padding:"10px 16px", textAlign:"left", cursor:"pointer", fontSize:12, fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+                    {filterCat===cat ? "✓ " : ""}{cat}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ position:"relative" }}>
+            <button onClick={()=>{ setShowSortMenu(v=>!v); setShowCatMenu(false); }} style={{ ...GB, padding:"7px 14px", fontSize:15, display:"flex", alignItems:"center", gap:6 }}>
+              <span>{sortArrow}</span> Ordina: {sortLabel}
+            </button>
+            {showSortMenu && (
+              <div style={{ position:"absolute", top:"calc(100% + 6px)", right:0, background:"#161616", border:"1px solid #2a2a2a", borderRadius:10, zIndex:100, minWidth:160, overflow:"hidden", boxShadow:"0 8px 24px rgba(0,0,0,0.5)" }}>
+                {[["none","Predefinito"],["name","Nome"],["category","Categoria"],["status","Stato"]].map(([key,label]) => (
+                  <button key={key} onClick={()=>toggleSort(key)} style={{ display:"block", width:"100%", background: sortBy===key ? "#c9a96e18" : "none", border:"none", borderBottom:"1px solid #1e1e1e", color: sortBy===key ? "#c9a96e" : "#888", padding:"10px 16px", textAlign:"left", cursor:"pointer", fontSize:12, fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+                    {sortBy===key ? (sortDir==="asc"?"↑ ":"↓ ") : "  "}{label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button onClick={() => setShowAdd(!showAdd)} style={PB}>+ Aggiungi</button>
+        </div>
+      </div>
+
+      {showAdd && (
+        <div style={{ background:"#111", border:"1px solid #252525", borderRadius:12, padding:18, marginBottom:18 }}>
+          <p style={{ margin:"0 0 12px", fontSize:12, letterSpacing:"0.13em", textTransform:"uppercase", color:"#c9a96e" }}>Aggiungi alla Lista</p>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:8, marginBottom:12 }}>
+            <input placeholder="Nome articolo" value={newItem.name}     onChange={e=>setNewItem(n=>({...n,name:e.target.value}))}     style={IS}/>
+            <input placeholder="Quantità"  value={newItem.quantity} onChange={e=>setNewItem(n=>({...n,quantity:e.target.value}))} style={IS}/>
+            <select value={newItem.category} onChange={e=>setNewItem(n=>({...n,category:e.target.value}))} style={IS}>
+              {CATEGORIES.map(c=><option key={c}>{c}</option>)}
+            </select>
+          </div>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>{ if(!newItem.name.trim())return; setGroceryList(g=>[...g,{...newItem,id:Date.now(),checked:false}]); setNewItem({name:"",quantity:"",category:"Altro"}); setShowAdd(false); }} style={PB}>Aggiungi</button>
+            <button onClick={()=>setShowAdd(false)} style={GB}>Annulla</button>
+          </div>
+        </div>
+      )}
+
+      {groceryList.length === 0 ? (
+        <div style={{textAlign:"center",padding:"60px 0",color:"#333"}}>
+          <div style={{fontSize:44,marginBottom:10}}>🛒</div>
+          <p style={{fontSize:12,letterSpacing:"0.06em"}}>La tua lista della spesa è vuota</p>
+        </div>
+      ) : (
+        <div style={{display:"flex",flexDirection:"column",gap:3}}>
+          {/* Column headers */}
+          <div style={{ display:"flex", alignItems:"center", gap:12, padding:"0 16px 10px", borderBottom:"1px solid #2a2a2a", marginBottom:4 }}>
+            <span style={{ width:16, flexShrink:0 }} />
+            <span style={{ flex:2, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Prodotto</span>
+            <span style={{ flex:1.4, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Quantità</span>
+            <span style={{ flex:1.5, fontSize:14, letterSpacing:"0.14em", textTransform:"uppercase", color:"#888" }}>Category</span>
+            <span style={{ width:80, flexShrink:0 }} />
+          </div>
+
+          {displayed.map(item => {
+            const countable = isCountable(item.quantity);
+            const count     = countable ? parseCount(item.quantity) : null;
+            return (
+              <div key={item.id} style={{background:"#111",border:"1px solid #1c1c1c",borderRadius:10,padding:"12px 16px",display:"flex",alignItems:"center",gap:12,opacity:item.checked?0.45:1,transition:"opacity 0.2s"}}>
+                {editingId === item.id ? (
+                  <>
+                    <span style={{width:16,flexShrink:0}}/>
+                    <input value={editForm.name}     onChange={e=>setEditForm(f=>({...f,name:e.target.value}))}     style={{...IS,flex:2}}/>
+                    <input value={editForm.quantity} onChange={e=>setEditForm(f=>({...f,quantity:e.target.value}))} style={{...IS,flex:1.4}}/>
+                    <select value={editForm.category} onChange={e=>setEditForm(f=>({...f,category:e.target.value}))} style={{...IS,flex:1.5}}>
+                      {CATEGORIES.map(c=><option key={c}>{c}</option>)}
+                    </select>
+                    <button onClick={()=>{ setGroceryList(g=>g.map(i=>i.id===editingId?{...i,...editForm}:i)); setEditingId(null); }} style={PB}>Save</button>
+                    <button onClick={()=>setEditingId(null)} style={GB}>✕</button>
+                  </>
+                ) : (
+                  <>
+                    <input type="checkbox" checked={item.checked} onChange={()=>setGroceryList(g=>g.map(i=>i.id===item.id?{...i,checked:!i.checked}:i))} style={{accentColor:"#c9a96e",width:16,height:16,cursor:"pointer",flexShrink:0}}/>
+                    {item.checked && (
+                      <button onClick={()=>{ setPantry(p => mergeIntoPantry(item, p)); setGroceryList(g=>g.filter(i=>i.id!==item.id)); }} style={{background:"#c9a96e18",border:"1px solid #c9a96e",borderRadius:6,color:"#c9a96e",cursor:"pointer",fontSize:12,padding:"3px 10px",whiteSpace:"nowrap",flexShrink:0,fontWeight:600}}>→ Dispensa</button>
+                    )}
+                    <span style={{flex:2,fontSize:15,color:"#e8ddd0",textDecoration:item.checked?"line-through":"none"}}>{item.name}</span>
+
+                    {countable && count !== null && !item.checked ? (
+                      <div style={{ flex:1.4, display:"flex", alignItems:"center", gap:6 }}>
+                        <button onClick={()=>adjustCount(item,-1)} style={{ width:24,height:24,borderRadius:6,background:"#1a1a1a",border:"1px solid #2a2a2a",color:"#888",cursor:"pointer",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1 }}>−</button>
+                        <span style={{ fontSize:12,color:"#e8ddd0",minWidth:28,textAlign:"center" }}>{item.quantity}</span>
+                        <button onClick={()=>adjustCount(item,+1)} style={{ width:24,height:24,borderRadius:6,background:"#1a1a1a",border:"1px solid #2a2a2a",color:"#888",cursor:"pointer",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1 }}>+</button>
+                      </div>
+                    ) : (
+                      <span style={{flex:1.4,color:"#e8ddd0",fontSize:12,textDecoration:item.checked?"line-through":"none"}}>{item.quantity}</span>
+                    )}
+
+                    <span style={{flex:1.5}}><span style={{fontSize:13,color:"#b0a898",background:"#252525",border:"1px solid #3a3a3a",borderRadius:4,padding:"2px 8px"}}>{item.category}</span></span>
+                    {!item.checked && <button onClick={()=>{ setEditingId(item.id); setEditForm({name:item.name,quantity:item.quantity,category:item.category}); }} style={{background:"none",border:"none",color:"#555",cursor:"pointer",fontSize:12}}>✎</button>}
+                    <button onClick={()=>{ setGroceryList(g=>g.filter(i=>i.id!==item.id)); showToast(`Rimosso ${item.name}`, ()=>setGroceryList(g=>[...g, item])); }} style={{background:"none",border:"none",color:"#333",cursor:"pointer",fontSize:12}}>✕</button>
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {displayed.length === 0 && (
+            <div style={{textAlign:"center",padding:"40px 0",color:"#333"}}>
+              <p style={{fontSize:12}}>Nessun articolo in <strong style={{color:"#555"}}>{filterCat}</strong></p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── CREATE RECIPE FORM ───────────────────────────────────────────────────────
+const EMPTY_RECIPE = { name:"", time:"", difficulty:"Facile", mealType:"", description:"", ingredients:"", steps:"", image:null };
+
+function CreateRecipeForm({ onSave, onCancel, initialData }) {
+  const [form, setForm] = useState(initialData ? {
+    ...initialData,
+    ingredients: Array.isArray(initialData.ingredients) ? initialData.ingredients.join("\n") : (initialData.ingredients || ""),
+    steps: Array.isArray(initialData.steps) ? initialData.steps.join("\n") : (initialData.steps || ""),
+  } : EMPTY_RECIPE);
+  const [imgPreview, setImgPreview] = useState(initialData?.image || null);
+
+  function handleImage(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => { setImgPreview(ev.target.result); setForm(f=>({...f, image: ev.target.result})); };
+    reader.readAsDataURL(file);
+  }
+
+  function handleSave() {
+    if (!form.name.trim()) return;
+    onSave({
+      ...form,
+      id: Date.now(),
+      custom: true,
+      ingredients: form.ingredients.split("\n").map(s=>s.trim()).filter(Boolean),
+      steps: form.steps.split("\n").map(s=>s.trim()).filter(Boolean),
+    });
+  }
+
+  const TA = { ...IS, resize:"vertical", minHeight:80 };
+
+  return (
+    <div style={{background:"#111",border:"1px solid #2a2a2a",borderRadius:16,padding:28,marginBottom:24}}>
+      <p style={{margin:"0 0 20px",fontSize:13,letterSpacing:"0.14em",textTransform:"uppercase",color:"#c9a96e"}}>New Recipe</p>
+
+      {/* Image upload */}
+      <div style={{marginBottom:20}}>
+        <label style={{display:"block",fontSize:12,letterSpacing:"0.1em",textTransform:"uppercase",color:"#555",marginBottom:8}}>Photo (optional)</label>
+        <div style={{display:"flex",alignItems:"center",gap:14}}>
+          {imgPreview ? (
+            <div style={{position:"relative",flexShrink:0}}>
+              <img src={imgPreview} alt="preview" style={{width:90,height:90,objectFit:"cover",borderRadius:10,border:"1px solid #2a2a2a"}}/>
+              <button onClick={()=>{setImgPreview(null);setForm(f=>({...f,image:null}));}} style={{position:"absolute",top:-6,right:-6,width:20,height:20,borderRadius:"50%",background:"#1a1a1a",border:"1px solid #333",color:"#888",cursor:"pointer",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center"}}>✕</button>
+            </div>
+          ) : (
+            <label style={{width:90,height:90,border:"1px dashed #2a2a2a",borderRadius:10,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",cursor:"pointer",gap:6,flexShrink:0,background:"#0d0d0d"}}>
+              <span style={{fontSize:13}}>📷</span>
+              <span style={{fontSize:13,color:"#444",letterSpacing:"0.06em"}}>Upload</span>
+              <input type="file" accept="image/*" onChange={handleImage} style={{display:"none"}}/>
+            </label>
+          )}
+          <div style={{flex:1}}>
+            <p style={{margin:0,fontSize:13,color:"#444",lineHeight:1.6}}>Aggiungi una foto del tuo piatto. Supporta JPG, PNG, WEBP.</p>
+          </div>
+        </div>
+      </div>
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:10,marginBottom:12}}>
+        <div style={{gridColumn:"span 4"}}><label style={{...labelS}}>Recipe Name *</label><input placeholder="e.g. Grandma's Pasta" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} style={IS}/></div>
+        <div><label style={{...labelS}}>Time</label><input placeholder="es. 30 min" value={form.time} onChange={e=>setForm(f=>({...f,time:e.target.value}))} style={IS}/></div>
+        <div><label style={{...labelS}}>Difficulty</label>
+          <select value={form.difficulty} onChange={e=>setForm(f=>({...f,difficulty:e.target.value}))} style={IS}>
+            {["Facile","Media","Difficile"].map(d=><option key={d}>{d}</option>)}
+          </select>
+        </div>
+        <div><label style={{...labelS}}>Meal Type</label>
+          <select value={form.mealType} onChange={e=>setForm(f=>({...f,mealType:e.target.value}))} style={IS}>
+            <option value="">Non specificato</option>
+            {["Antipasti","Pranzo/Cena","Dolci"].map(t=><option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <div><label style={{...labelS}}>Description</label><input placeholder="Breve descrizione" value={form.description} onChange={e=>setForm(f=>({...f,description:e.target.value}))} style={IS}/></div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:18}}>
+        <div>
+          <label style={{...labelS}}>Ingredients <span style={{color:"#333"}}>(uno per riga)</span></label>
+          <textarea placeholder={"2 eggs\n1 cup flour\n..."} value={form.ingredients} onChange={e=>setForm(f=>({...f,ingredients:e.target.value}))} style={TA}/>
+        </div>
+        <div>
+          <label style={{...labelS}}>Steps <span style={{color:"#333"}}>(uno per riga)</span></label>
+          <textarea placeholder={"Mescola gli ingredienti\nVersa nella teglia\n..."} value={form.steps} onChange={e=>setForm(f=>({...f,steps:e.target.value}))} style={TA}/>
+        </div>
+      </div>
+      <div style={{display:"flex",gap:10}}>
+        <button onClick={handleSave} style={PB}>Salva Ricetta</button>
+        <button onClick={onCancel} style={GB}>Annulla</button>
+      </div>
+    </div>
+  );
+}
+
+const labelS = { display:"block", fontSize:12, letterSpacing:"0.09em", textTransform:"uppercase", color:"#555", marginBottom:6 };
+
+// ─── RECIPE DETAIL OVERLAY ────────────────────────────────────────────────────
+function RecipeDetailOverlay({ r, mode, onClose, onDelete, onEdit, onSave, isSaved, pantry, groceryList, onAddMissing, hasMissing }) {
+  const [added, setAdded] = useState(false);
+  useEffect(() => { setAdded(false); }, [r?.id]);
+  useEffect(() => {
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = ""; };
+  }, []);
+  const font = "'Palatino Linotype','Book Antiqua',Palatino,serif";
+
+  function handleAddMissing() { onAddMissing(); setAdded(true); }
+
+  function getIngStatus(ing) {
+    const name = ing.replace(/^[\d\s\w./]+-\s*/i,"").replace(/^Q\.B\s*-\s*/i,"").trim().toLowerCase();
+    if ((pantry||[]).some(p => p.name.toLowerCase().includes(name) || name.includes(p.name.toLowerCase()))) return "pantry";
+    if ((groceryList||[]).some(g => g.name.toLowerCase().includes(name) || name.includes(g.name.toLowerCase()))) return "grocery";
+    return "missing";
+  }
+
+  const hasMissingIngs = r.ingredients?.length > 0 && r.ingredients.some(ing => getIngStatus(ing) === "missing");
+  const missingCount = r.ingredients?.filter(ing => getIngStatus(ing) === "missing").length || 0;
+
+  const dotColor = { pantry:"#4ade80", grocery:"#fb923c", missing:"#f87171" };
+  const dotLabel = { pantry:"In dispensa", grocery:"Nella lista", missing:"Mancante" };
+  return (
+    <div style={{position:"fixed",inset:0,background:"#0a0a0a",zIndex:300,display:"flex",flexDirection:"column",fontFamily:font}}>
+      {/* Top bar */}
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"20px 28px",borderBottom:"1px solid #161616",flexShrink:0}}>
+        <button onClick={onClose} style={{background:"none",border:"1px solid #252525",borderRadius:8,color:"#888",cursor:"pointer",fontSize:16,padding:"7px 16px",fontFamily:font,display:"flex",alignItems:"center",gap:6,letterSpacing:"0.05em"}}>
+          ← Indietro
+        </button>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"flex-end"}}>
+          {!r.custom && onSave && (
+            <button onClick={onSave} style={{background:isSaved?"#4ade8015":"#111",border:isSaved?"1px solid #4ade8055":"1px solid #252525",borderRadius:8,color:isSaved?"#4ade80":"#888",cursor:isSaved?"default":"pointer",fontSize:16,padding:"7px 16px",fontFamily:font}}>
+              {isSaved ? "✓ Salvata" : "＋ Salva"}
+            </button>
+          )}
+          {r.custom && onEdit && (
+            <button onClick={()=>onEdit(r)} style={{background:"none",border:"1px solid #252525",borderRadius:8,color:"#888",cursor:"pointer",fontSize:16,padding:"7px 16px",fontFamily:font}}>✎ Modifica</button>
+          )}
+          {r.custom && (
+            <button onClick={()=>{onDelete(r.id);onClose();}} style={{background:"none",border:"1px solid #2a1a1a",borderRadius:8,color:"#f87171",cursor:"pointer",fontSize:16,padding:"7px 16px",fontFamily:font}}>✕ Elimina</button>
+          )}
+        </div>
+      </div>
+      {/* Scrollable content */}
+      <div style={{flex:1,overflowY:"auto",padding:"32px 28px",maxWidth:760,width:"100%",margin:"0 auto",boxSizing:"border-box"}}>
+        {/* Image */}
+        {r.image && <div style={{width:"100%",height:220,borderRadius:12,overflow:"hidden",marginBottom:28}}><img src={r.image} alt={r.name} style={{width:"100%",height:"100%",objectFit:"cover"}}/></div>}
+        {/* Header */}
+        <div style={{marginBottom:24}}>
+          {r.custom && <span style={{fontSize:10,color:"#c9a96e",background:"#c9a96e15",border:"1px solid #c9a96e33",borderRadius:4,padding:"2px 8px",letterSpacing:"0.1em",textTransform:"uppercase",display:"inline-block",marginBottom:10}}>La mia ricetta</span>}
+          <h2 style={{margin:"0 0 10px",fontSize:30,fontWeight:400,color:"#e8ddd0",letterSpacing:"0.04em"}}>{r.name}</h2>
+          {r.description && <p style={{margin:"0 0 16px",fontSize:16,color:"#666",lineHeight:1.6}}>{r.description}</p>}
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            {r.time && <span style={{fontSize:13,color:"#666",background:"#161616",border:"1px solid #222",borderRadius:6,padding:"4px 10px"}}>⏱ {r.time}</span>}
+            {r.difficulty && <span style={{fontSize:13,color:"#666",background:"#161616",border:"1px solid #222",borderRadius:6,padding:"4px 10px"}}>{r.difficulty}</span>}
+            {r.mealType && <span style={{fontSize:13,color:"#c9a96e",background:"#c9a96e0f",border:"1px solid #c9a96e33",borderRadius:6,padding:"4px 10px"}}>{r.mealType}</span>}
+          </div>
+        </div>
+        <div style={{width:"100%",height:"1px",background:"#161616",marginBottom:28}}/>
+        {/* Ingredients */}
+        {(r.custom || mode==="pantry") && r.ingredients?.length > 0 && (
+          <div style={{marginBottom:28}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}>
+              <p style={{margin:0,fontSize:13,letterSpacing:"0.14em",textTransform:"uppercase",color:"#c9a96e"}}>Ingredienti</p>
+              <div style={{display:"flex",gap:12}}>
+                {[["#4ade80","In dispensa"],["#fb923c","Nella lista"],["#f87171","Mancante"]].map(([c,l])=>(
+                  <span key={l} style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:"#555"}}>
+                    <span style={{width:7,height:7,borderRadius:"50%",background:c,flexShrink:0,display:"inline-block"}}/>
+                    {l}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {hasMissingIngs && onAddMissing && (
+              <button
+                onClick={handleAddMissing}
+                disabled={added}
+                style={{width:"100%",marginBottom:14,background:added?"#4ade8015":"#fb923c0e",border:added?"1px solid #4ade8044":"1px solid #fb923c33",borderRadius:8,color:added?"#4ade80":"#fb923c",cursor:added?"default":"pointer",fontSize:14,padding:"9px 16px",fontFamily:font,display:"flex",alignItems:"center",justifyContent:"center",gap:8,transition:"all 0.2s",letterSpacing:"0.03em"}}>
+                {added ? `✓ ${missingCount} ingrediente/i aggiunti alla lista` : `🛒 Aggiungi ${missingCount} ingredienti mancanti alla lista`}
+              </button>
+            )}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+              {r.ingredients.map((ing,j) => {
+                const status = getIngStatus(ing);
+                const color = dotColor[status];
+                return (
+                  <div key={j} title={dotLabel[status]} style={{display:"flex",alignItems:"center",gap:8,fontSize:16,color:"#888",padding:"6px 10px",background:"#111",borderRadius:6,border:`1px solid ${color}22`}}>
+                    <span style={{flexShrink:0,width:8,height:8,borderRadius:"50%",background:color,boxShadow:`0 0 5px ${color}88`}}/>
+                    {ing}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {/* Combined mode ingredients */}
+        {!r.custom && mode==="combined" && (r.haveIngredients?.length>0 || r.needIngredients?.length>0) && (
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:28}}>
+            {r.haveIngredients?.length>0 && (
+              <div>
+                <p style={{margin:"0 0 10px",fontSize:13,letterSpacing:"0.12em",textTransform:"uppercase",color:"#4ade80"}}>Ho già</p>
+                {r.haveIngredients.map((ing,j)=><div key={j} style={{fontSize:16,color:"#777",padding:"4px 0",display:"flex",gap:8}}><span style={{color:"#4ade80"}}>✓</span>{ing}</div>)}
+              </div>
+            )}
+            {r.needIngredients?.length>0 && (
+              <div>
+                <p style={{margin:"0 0 10px",fontSize:13,letterSpacing:"0.12em",textTransform:"uppercase",color:"#fb923c"}}>Da comprare</p>
+                {r.needIngredients.map((ing,j)=><div key={j} style={{fontSize:16,color:"#777",padding:"4px 0",display:"flex",gap:8}}><span style={{color:"#fb923c"}}>○</span>{ing}</div>)}
+              </div>
+            )}
+          </div>
+        )}
+        {/* Steps */}
+        {r.steps?.length > 0 && (
+          <div style={{marginBottom:28}}>
+            <p style={{margin:"0 0 14px",fontSize:13,letterSpacing:"0.14em",textTransform:"uppercase",color:"#c9a96e"}}>Preparazione</p>
+            <ol style={{margin:0,padding:0,listStyle:"none",display:"flex",flexDirection:"column",gap:12}}>
+              {r.steps.map((s,j) => (
+                <li key={j} style={{display:"flex",gap:14,alignItems:"flex-start"}}>
+                  <span style={{flexShrink:0,width:24,height:24,borderRadius:"50%",background:"#161616",border:"1px solid #2a2a2a",color:"#c9a96e",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center"}}>{j+1}</span>
+                  <span style={{fontSize:16,color:"#888",lineHeight:1.7,paddingTop:3}}>{s}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+        {/* Fallback */}
+        {!r.steps?.length && !r.ingredients?.length && !r.haveIngredients?.length && (
+          <p style={{fontSize:13,color:"#444",fontStyle:"italic"}}>Nessun dettaglio disponibile — prova a rigenerare con il pulsante AI Recipes.</p>
+        )}
+        {/* Notes */}
+        {r.notes && (
+          <div style={{background:"#0e0e0e",border:"1px solid #1e1e1e",borderRadius:10,padding:"14px 18px"}}>
+            <p style={{margin:"0 0 6px",fontSize:10,letterSpacing:"0.12em",textTransform:"uppercase",color:"#444"}}>Note</p>
+            <p style={{margin:0,fontSize:16,color:"#555",fontStyle:"italic",lineHeight:1.7}}>{r.notes}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── RECIPE CARD (full view) ──────────────────────────────────────────────────
+function RecipeCardFull({ r, mode, onSelect, onDelete, onEdit, onSave, isSaved, hasAll, missingCount }) {
+  return (
+    <div style={{background:"#111",border:"1px solid #1c1c1c",borderRadius:12,overflow:"hidden",cursor:"pointer",transition:"all 0.15s"}}
+      onClick={onSelect}
+      onMouseEnter={e=>{e.currentTarget.style.borderColor="#333";e.currentTarget.style.background="#151515";}}
+      onMouseLeave={e=>{e.currentTarget.style.borderColor="#1c1c1c";e.currentTarget.style.background="#111";}}>
+      {r.image && (
+        <div style={{width:"100%",height:120,overflow:"hidden"}}>
+          <img src={r.image} alt={r.name} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>
+        </div>
+      )}
+      <div style={{padding:"14px 16px"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
+          <div style={{flex:1,minWidth:0}}>
+            {r.custom && <span style={{fontSize:10,color:"#c9a96e",background:"#c9a96e15",border:"1px solid #c9a96e33",borderRadius:4,padding:"1px 6px",letterSpacing:"0.08em",textTransform:"uppercase",display:"inline-block",marginBottom:5}}>La mia ricetta</span>}
+            <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+              <h3 style={{margin:0,fontSize:16,fontWeight:400,color:"#e8ddd0",lineHeight:1.3,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.name}</h3>
+              {r.custom && hasAll !== undefined && (
+                hasAll
+                  ? <span style={{flexShrink:0,fontSize:10,background:"#4ade8018",border:"1px solid #4ade8055",color:"#4ade80",borderRadius:4,padding:"1px 7px",letterSpacing:"0.06em"}}>✓ Pronti</span>
+                  : <span style={{flexShrink:0,fontSize:10,background:"#f8717118",border:"1px solid #f8717155",color:"#f87171",borderRadius:4,padding:"1px 7px",letterSpacing:"0.06em"}}>−{missingCount} mancanti</span>
+              )}
+            </div>
+          </div>
+          <div style={{display:"flex",gap:6,flexShrink:0,marginLeft:8}} onClick={e=>e.stopPropagation()}>
+            {!r.custom && onSave && (
+              <button onClick={onSave} title={isSaved?"Già salvata":"Salva ricetta"} style={{background:"none",border:"none",color:isSaved?"#4ade80":"#444",cursor:isSaved?"default":"pointer",fontSize:12,padding:"2px 4px",fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif"}}>
+                {isSaved ? "✓" : "＋"}
+              </button>
+            )}
+            {r.custom && onEdit && <button onClick={()=>onEdit(r)} style={{background:"none",border:"none",color:"#444",cursor:"pointer",fontSize:13,padding:"2px 4px"}} title="Modifica">✎</button>}
+            {r.custom && onDelete && <button onClick={()=>onDelete(r.id)} style={{background:"none",border:"none",color:"#333",cursor:"pointer",fontSize:12,padding:"2px 4px"}} title="Elimina">✕</button>}
+          </div>
+        </div>
+        {r.description && <p style={{margin:"0 0 10px",fontSize:14,color:"#555",lineHeight:1.4,display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden"}}>{r.description}</p>}
+        <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+          {r.time && <span style={{fontSize:13,color:"#555",background:"#161616",borderRadius:4,padding:"2px 6px"}}>⏱ {r.time}</span>}
+          {r.difficulty && <span style={{fontSize:13,color:"#555",background:"#161616",borderRadius:4,padding:"2px 6px"}}>{r.difficulty}</span>}
+          {r.mealType && <span style={{fontSize:13,color:"#c9a96e",background:"#c9a96e0f",border:"1px solid #c9a96e22",borderRadius:4,padding:"2px 6px"}}>{r.mealType}</span>}
+          {mode==="combined"&&r.needIngredients?.length>0&&<span style={{fontSize:13,color:"#fb923c",background:"#fb923c11",borderRadius:4,padding:"2px 6px"}}>+{r.needIngredients.length} to buy</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── RECIPES FULL VIEW ────────────────────────────────────────────────────────
+function RecipesFull({ pantry, groceryList, setGroceryList, initialRecipes, customRecipes, setCustomRecipes }) {
+  const [mode, setMode]         = useState("pantry");
+  const [aiRecipes, setAiRecipes] = useState(null);
+  const [loading, setLoading]   = useState(false);
+  const [error, setError]       = useState(null);
+  const [selectedRecipe, setSelectedRecipe] = useState(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [editingRecipe, setEditingRecipe] = useState(null);
+  const [recipeSearch, setRecipeSearch] = useState("");
+  const [recipeFilter, setRecipeFilter] = useState("Tutti");
+
+  // Auto-generate full recipes if we only have shallow preview data (no steps/ingredients)
+  const isShallow = initialRecipes?.length > 0 && !initialRecipes[0]?.steps?.length && !initialRecipes[0]?.ingredients?.length;
+
+  async function generate(recipesToExpand) {
+    setLoading(true); setError(null); setAiRecipes(null); setSelectedRecipe(null);
+    const pNames = pantry.map(i=>`${i.name} (${i.quantity})`).join(", ");
+    const gNames = groceryList.map(i=>`${i.name} (${i.quantity||"some"})`).join(", ");
+    // If expanding shallow previews, ask for the same recipe names with full details
+    const nameHint = recipesToExpand?.map(r=>r.name).join(", ");
+    const prompt = mode==="pantry"
+      ? `I have: ${pNames}. Give me 4 recipes using ONLY these${nameHint ? ` (preferably: ${nameHint})` : ""}. Return ONLY a JSON array: [{"name":"...","time":"...","difficulty":"Easy/Medium/Hard","mealType":"Starters or Dinner/Lunch or Desserts","description":"...","ingredients":["..."],"steps":["..."]}]`
+      : `I have: ${pNames}. I plan to buy: ${gNames||"nothing specific"}. Give 4 recipes combining both. Return ONLY a JSON array: [{"name":"...","time":"...","difficulty":"Easy/Medium/Hard","mealType":"Starters or Dinner/Lunch or Desserts","description":"...","haveIngredients":["..."],"needIngredients":["..."],"steps":["..."]}]`;
+    try {
+      const res  = await fetch("https://api.anthropic.com/v1/messages",{ method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1500,messages:[{role:"user",content:prompt}]})});
+      const data = await res.json();
+      const text = data.content?.find(b=>b.type==="text")?.text||"";
+      setAiRecipes(JSON.parse(text.replace(/```json|```/g,"").trim()));
+    } catch { setError("Impossibile generare ricette. Riprova."); }
+    setLoading(false);
+  }
+
+  // On mount: if we have shallow previews, auto-expand them; otherwise show as-is
+  useEffect(() => {
+    if (isShallow) {
+      generate(initialRecipes);
+    } else if (initialRecipes?.length > 0) {
+      setAiRecipes(initialRecipes);
+    }
+  }, []);
+
+  function deleteCustom(id) { setCustomRecipes(r=>r.filter(r=>r.id!==id)); }
+  function startEdit(recipe) { setEditingRecipe(recipe); setShowCreate(false); setSelectedRecipe(null); }
+  function saveEdit(updated) { setCustomRecipes(r=>r.map(x=>x.id===updated.id?updated:x)); setEditingRecipe(null); }
+  function saveAiRecipe(r) {
+    const already = customRecipes.find(c => c.name.toLowerCase() === r.name.toLowerCase());
+    if (!already) setCustomRecipes(prev => [{ ...r, id: Date.now(), custom: true }, ...prev]);
+  }
+  const isAlreadySaved = (r) => customRecipes.some(c => c.name.toLowerCase() === r.name.toLowerCase());
+
+  // Check which pantry ingredients a recipe has/is missing
+  function getPantryMatch(recipe) {
+    if (!recipe.ingredients?.length) return { hasAll: true, missing: [] };
+    const pantryNames = pantry.map(p => p.name.toLowerCase());
+    const missing = recipe.ingredients.filter(ing => {
+      // Extract just the ingredient name (strip quantity prefix like "500 g - " or "Q.B - ")
+      const name = ing.replace(/^[\d\s\w./]+-\s*/i, "").replace(/^Q\.B\s*-\s*/i, "").trim().toLowerCase();
+      return !pantryNames.some(p => p.includes(name) || name.includes(p));
+    });
+    return { hasAll: missing.length === 0, missing };
+  }
+
+  // Add missing ingredients to grocery list
+  function addMissingToGrocery(recipe) {
+    const { missing } = getPantryMatch(recipe);
+    if (!missing.length) return;
+    setGroceryList(g => {
+      let updated = [...g];
+      missing.forEach(ing => {
+        const name = ing.replace(/^[\d\s\w./]+-\s*/i, "").replace(/^Q\.B\s*-\s*/i, "").trim();
+        const qty = ing.match(/^([\d\s\w./]+)-/)?.[1]?.trim() || "Q.B";
+        const alreadyIn = updated.some(i => i.name.toLowerCase() === name.toLowerCase());
+        if (!alreadyIn) updated.push({ id: Date.now() + Math.random(), name, quantity: qty, category: "Altro", checked: false });
+      });
+      return updated;
+    });
+  }
+
+  return (
+    <div>
+      {/* Recipe Detail Overlay */}
+      {selectedRecipe && (
+        <RecipeDetailOverlay
+          r={selectedRecipe}
+          mode={mode}
+          pantry={pantry}
+          groceryList={groceryList}
+          onClose={()=>setSelectedRecipe(null)}
+          onDelete={(id)=>{ deleteCustom(id); setSelectedRecipe(null); }}
+          onEdit={startEdit}
+          onSave={selectedRecipe.custom ? null : ()=>saveAiRecipe(selectedRecipe)}
+          isSaved={isAlreadySaved(selectedRecipe)}
+          onAddMissing={()=>addMissingToGrocery(selectedRecipe)}
+          hasMissing={selectedRecipe.custom ? !getPantryMatch(selectedRecipe).hasAll : false}
+        />
+      )}
+      {/* Controls row */}
+      <div style={{display:"flex",gap:10,marginBottom:24,alignItems:"stretch"}}>
+        <div style={{background:"#111",border:"1px solid #222",borderRadius:12,padding:18,flex:1}}>
+          <p style={{margin:"0 0 12px",fontSize:14,letterSpacing:"0.13em",textTransform:"uppercase",color:"#c9a96e"}}>Suggerimenti AI</p>
+          <div style={{display:"flex",gap:8,marginBottom:14}}>
+            {[{key:"pantry",label:"🏠 Cosa ho"},{key:"combined",label:"🛒 Dispensa + Lista"}].map(m=>(
+              <button key={m.key} onClick={()=>{setMode(m.key);setAiRecipes(null);}} style={{flex:1,background:mode===m.key?"#c9a96e14":"#0c0c0c",border:mode===m.key?"1px solid #c9a96e55":"1px solid #222",borderRadius:8,padding:"8px 10px",cursor:"pointer",fontSize:12,color:mode===m.key?"#c9a96e":"#888",transition:"all 0.2s"}}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <button onClick={()=>generate()} disabled={loading} style={{...PB,background:loading?"#1e1e1e":"#c9a96e",color:loading?"#444":"#0a0a0a",cursor:loading?"not-allowed":"pointer",width:"100%"}}>
+            {loading?"✦ Ricerca in corso...":"✦ Genera con AI"}
+          </button>
+        </div>
+        <button onClick={()=>{ setShowCreate(!showCreate); setEditingRecipe(null); }} style={{background:showCreate?"#c9a96e18":"#111",border:showCreate?"1px solid #c9a96e55":"1px solid #222",borderRadius:12,padding:"18px 22px",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,minWidth:130,transition:"all 0.2s"}}>
+          <span style={{fontSize:32}}>✏️</span>
+          <span style={{fontSize:12,color:showCreate?"#c9a96e":"#888",letterSpacing:"0.1em",textTransform:"uppercase"}}>Crea Ricetta</span>
+        </button>
+      </div>
+
+      {showCreate && (
+        <CreateRecipeForm
+          onSave={r=>{ setCustomRecipes(prev=>[r,...prev]); setShowCreate(false); }}
+          onCancel={()=>setShowCreate(false)}
+        />
+      )}
+      {editingRecipe && (
+        <CreateRecipeForm
+          initialData={editingRecipe}
+          onSave={r=>saveEdit({...r, id:editingRecipe.id, custom:true})}
+          onCancel={()=>setEditingRecipe(null)}
+        />
+      )}
+
+      {error && <div style={{color:"#f87171",background:"#f8717111",border:"1px solid #f8717133",borderRadius:8,padding:"12px 16px",marginBottom:16,fontSize:12}}>{error}</div>}
+
+      {loading && (
+        <div style={{display:"flex",alignItems:"center",gap:10,padding:"20px 0",justifyContent:"center"}}>
+          <span style={{fontSize:12,color:"#555",letterSpacing:"0.06em",animation:"pulse 1.4s ease-in-out infinite"}}>
+            {isShallow ? "✦ Loading full recipe details..." : "✦ Finding Recipes..."}
+          </span>
+        </div>
+      )}
+
+      {/* AI Recipes */}
+      {aiRecipes && aiRecipes.length > 0 && (
+        <div style={{marginBottom:32}}>
+          <p style={{margin:"0 0 14px",fontSize:14,letterSpacing:"0.14em",textTransform:"uppercase",color:"#555"}}>Suggerimenti AI</p>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
+            {aiRecipes.map((r,i)=>(
+              <RecipeCardFull key={i} r={r} mode={mode} onSelect={()=>setSelectedRecipe(r)}
+                onSave={()=>saveAiRecipe(r)} isSaved={isAlreadySaved(r)}/>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Ricette Salvate — sempre visibili */}
+      {customRecipes.length > 0 && (
+        <div>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+            <p style={{margin:0,fontSize:14,letterSpacing:"0.14em",textTransform:"uppercase",color:"#c9a96e"}}>Ricette Salvate <span style={{color:"#333"}}>({customRecipes.length})</span></p>
+          </div>
+          {/* Filter pills */}
+          <div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap"}}>
+            {["Tutti","Antipasti","Pranzo/Cena","Dolci"].map(f=>(
+              <button key={f} onClick={()=>setRecipeFilter(f)} style={{background:recipeFilter===f?"#c9a96e14":"transparent",border:recipeFilter===f?"1px solid #c9a96e55":"1px solid #252525",borderRadius:20,padding:"5px 14px",cursor:"pointer",fontSize:14,color:recipeFilter===f?"#c9a96e":"#555",letterSpacing:"0.07em",fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif",transition:"all 0.2s"}}>
+                {f}
+              </button>
+            ))}
+          </div>
+          {/* Search bar */}
+          <div style={{ position:"relative", marginBottom:14 }}>
+            <span style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", color:"#444", fontSize:13, pointerEvents:"none" }}>🔍</span>
+            <input
+              placeholder="Cerca ricette salvate..."
+              value={recipeSearch}
+              onChange={e => setRecipeSearch(e.target.value)}
+              style={{ ...IS, paddingLeft:36, width:"100%", boxSizing:"border-box" }}
+            />
+            {recipeSearch && (
+              <button onClick={() => setRecipeSearch("")} style={{ position:"absolute", right:10, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", color:"#555", cursor:"pointer", fontSize:13, lineHeight:1 }}>✕</button>
+            )}
+          </div>
+          {(() => {
+            const filtered = customRecipes
+              .filter(r => recipeFilter === "Tutti" || r.mealType === recipeFilter)
+              .filter(r => !recipeSearch.trim() || r.name.toLowerCase().includes(recipeSearch.trim().toLowerCase()))
+              .map(r => ({ ...r, _match: getPantryMatch(r) }))
+              .sort((a, b) => {
+                if (a._match.hasAll && !b._match.hasAll) return -1;
+                if (!a._match.hasAll && b._match.hasAll) return 1;
+                return 0;
+              });
+            return filtered.length === 0 ? (
+              <div style={{textAlign:"center",padding:"24px 0",color:"#333"}}>
+                <p style={{fontSize:12}}>Nessuna ricetta per <strong style={{color:"#555"}}>"{recipeSearch}"</strong></p>
+              </div>
+            ) : (
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
+                {filtered.map((r)=>(
+                  <RecipeCardFull key={r.id} r={r} mode={mode} onSelect={()=>setSelectedRecipe(r)} onDelete={deleteCustom} onEdit={startEdit} hasAll={r._match.hasAll} missingCount={r._match.missing.length}/>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {!aiRecipes && !loading && customRecipes.length === 0 && (
+        <div style={{textAlign:"center",padding:"60px 0",color:"#333"}}>
+          <div style={{fontSize:44,marginBottom:10}}>🍳</div>
+          <p style={{fontSize:12,letterSpacing:"0.06em"}}>Genera suggerimenti AI o crea la tua ricetta</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── DASHBOARD PREVIEW CARDS ──────────────────────────────────────────────────
+function PantryCard({ pantry, onClick }) {
+  const sorted  = useMemo(()=>[...pantry].sort((a,b)=>new Date(a.expiry)-new Date(b.expiry)),[pantry]);
+  const expired = pantry.filter(i=>daysUntil(i.expiry)<0).length;
+  const urgent  = pantry.filter(i=>{ const d=daysUntil(i.expiry); return d>=0&&d<=3; }).length;
+  const preview = sorted.slice(0,5);
+
+  return (
+    <div onClick={onClick} style={{ background:"#111", border:"1px solid #1e1e1e", borderRadius:16, padding:"22px 22px 18px", cursor:"pointer", flex:1, display:"flex", flexDirection:"column", gap:14, transition:"background 0.2s, border-color 0.2s, transform 0.15s", position:"relative", overflow:"hidden" }}
+      onMouseEnter={e=>{e.currentTarget.style.borderColor="#444";e.currentTarget.style.background="#1c1c1c";e.currentTarget.style.transform="translateY(-2px)";}}
+      onMouseLeave={e=>{e.currentTarget.style.borderColor="#1e1e1e";e.currentTarget.style.background="#111";e.currentTarget.style.transform="translateY(0)";}}>
+      {/* Header */}
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <span style={{fontSize:13}}>🏠</span>
+          <span style={{fontSize:18,letterSpacing:"0.1em",textTransform:"uppercase",color:"#e8ddd0"}}>Dispensa</span>
+        </div>
+        <span style={{fontSize:12,color:"#c9a96e",letterSpacing:"0.08em"}}>Vedi tutto →</span>
+      </div>
+      {/* Alerts */}
+      {(expired>0||urgent>0)&&(
+        <div style={{display:"flex",gap:6}}>
+          {expired>0&&<span style={{fontSize:13,color:"#f87171",background:"#f8717115",border:"1px solid #f8717130",borderRadius:5,padding:"2px 8px"}}>{expired} scaduti</span>}
+          {urgent>0&&<span style={{fontSize:13,color:"#fb923c",background:"#fb923c15",border:"1px solid #fb923c30",borderRadius:5,padding:"2px 8px"}}>{urgent} in scadenza</span>}
+        </div>
+      )}
+      {/* Preview list */}
+      <div style={{display:"flex",flexDirection:"column",gap:6}}>
+        {preview.map(item=>(
+          <div key={item.id} style={{display:"flex",alignItems:"center",gap:10}}>
+            <ExpiryDot dateStr={item.expiry}/>
+            <span style={{flex:1,fontSize:16,color:"#c8c0b0"}}>{item.name}</span>
+            <span style={{fontSize:13,color:"#c8c0b0",fontFamily:"monospace"}}>{item.quantity}</span>
+            <ExpiryBadge dateStr={item.expiry}/>
+          </div>
+        ))}
+        {sorted.length>5&&<div style={{fontSize:12,color:"#444",paddingLeft:18,marginTop:2}}>+{sorted.length-5} altri articoli</div>}
+      </div>
+      <div style={{marginTop:"auto",paddingTop:8,borderTop:"1px solid #181818",fontSize:12,color:"#3a3a3a"}}>{pantry.length} articoli totali</div>
+    </div>
+  );
+}
+
+function GroceryCard({ groceryList, onClick }) {
+  const remaining = groceryList.filter(i=>!i.checked);
+  const done      = groceryList.filter(i=>i.checked);
+  const preview   = groceryList.slice(0,6);
+
+  return (
+    <div onClick={onClick} style={{ background:"#111", border:"1px solid #1e1e1e", borderRadius:16, padding:"22px 22px 18px", cursor:"pointer", flex:1, display:"flex", flexDirection:"column", gap:14, transition:"background 0.2s, border-color 0.2s, transform 0.15s" }}
+      onMouseEnter={e=>{e.currentTarget.style.borderColor="#444";e.currentTarget.style.background="#1c1c1c";e.currentTarget.style.transform="translateY(-2px)";}}
+      onMouseLeave={e=>{e.currentTarget.style.borderColor="#1e1e1e";e.currentTarget.style.background="#111";e.currentTarget.style.transform="translateY(0)";}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <span style={{fontSize:13}}>🛒</span>
+          <span style={{fontSize:18,letterSpacing:"0.1em",textTransform:"uppercase",color:"#e8ddd0"}}>Lista della Spesa</span>
+        </div>
+        <span style={{fontSize:12,color:"#c9a96e",letterSpacing:"0.08em"}}>Vedi tutto →</span>
+      </div>
+      {groceryList.length===0?(
+        <div style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",padding:"20px 0"}}>
+          <p style={{fontSize:13,color:"#333",letterSpacing:"0.05em",textAlign:"center"}}>Nessun articolo<br/><span style={{color:"#444"}}>Clicca per aggiungere articoli</span></p>
+        </div>
+      ):(
+        <>
+          {/* Progress bar */}
+          {groceryList.length>0&&<div style={{background:"#1a1a1a",borderRadius:4,height:4,overflow:"hidden"}}>
+            <div style={{height:"100%",background: remaining.length===0 ? "#4ade80" : "#c9a96e",borderRadius:4,width:`${(done.length/groceryList.length)*100}%`,transition:"width 0.3s"}}/>
+          </div>}
+          {remaining.length === 0 && groceryList.length > 0 && (
+            <div style={{textAlign:"center",padding:"8px 0",color:"#4ade80",fontSize:12,letterSpacing:"0.04em"}}>✓ Tutti gli articoli spuntati!</div>
+          )}
+          <div style={{display:"flex",flexDirection:"column",gap:6}}>
+            {preview.map(item=>(
+              <div key={item.id} style={{display:"flex",alignItems:"center",gap:10}}>
+                <span style={{fontSize:12,color:item.checked?"#3a3a3a":"#555",flexShrink:0}}>{item.checked?"☑":"☐"}</span>
+                <span style={{flex:1,fontSize:16,color:item.checked?"#444":"#c8c0b0",textDecoration:item.checked?"line-through":"none"}}>{item.name}</span>
+                <span style={{fontSize:13,color:"#3a3a3a"}}>{item.quantity}</span>
+              </div>
+            ))}
+            {groceryList.length>6&&<div style={{fontSize:12,color:"#444",paddingLeft:18,marginTop:2}}>+{groceryList.length-6} altri articoli</div>}
+          </div>
+          <div style={{marginTop:"auto",paddingTop:8,borderTop:"1px solid #181818",fontSize:12,color:"#3a3a3a"}}>{remaining.length === 0 && groceryList.length > 0 ? <span style={{color:"#4ade80"}}>✓ Tutto pronto! Pronti per la spesa.</span> : `${remaining.length} rimanenti · ${done.length} spuntati`}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RecipesCard({ pantry, groceryList, onClick, recipes, setRecipes, customRecipes }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState(null);
+
+  async function quickGenerate(e) {
+    e.stopPropagation();
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setRecipes(null);
+    const pNames = pantry.map(i => i.name).join(", ");
+    const prompt = `I have these ingredients: ${pNames}. Give me exactly 3 quick recipe ideas using only what I have. You MUST respond with ONLY a valid JSON array, no other text, no markdown, no backticks. Format: [{"name":"Recipe Name","time":"20 mins","emoji":"🍳","mealType":"Starters or Dinner/Lunch or Desserts","description":"A one sentence description."},{"name":"Recipe Name","time":"15 mins","emoji":"🥗","mealType":"Starters or Dinner/Lunch or Desserts","description":"A one sentence description."},{"name":"Recipe Name","time":"30 mins","emoji":"🍲","mealType":"Starters or Dinner/Lunch or Desserts","description":"A one sentence description."}]`;
+    try {
+      const res  = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:600, messages:[{role:"user",content:prompt}] })
+      });
+      const data = await res.json();
+      const text = (data.content?.find(b => b.type==="text")?.text || "").trim();
+      const clean = text.replace(/^```[a-z]*\n?/,"").replace(/\n?```$/,"").trim();
+      const parsed = JSON.parse(clean);
+      setRecipes(parsed);
+    } catch(err) {
+      setError("Impossibile caricare i suggerimenti.");
+    }
+    setLoading(false);
+  }
+
+  const hasContent = (recipes && recipes.length > 0) || customRecipes.length > 0;
+
+  return (
+    <div onClick={onClick} style={{ background:"#111", border:"1px solid #1e1e1e", borderRadius:16, padding:"22px 22px 18px", cursor:"pointer", display:"flex", flexDirection:"column", gap:16, transition:"background 0.2s, border-color 0.2s, transform 0.15s" }}
+      onMouseEnter={e=>{e.currentTarget.style.borderColor="#444";e.currentTarget.style.background="#1c1c1c";e.currentTarget.style.transform="translateY(-2px)";}}
+      onMouseLeave={e=>{e.currentTarget.style.borderColor="#1e1e1e";e.currentTarget.style.background="#111";e.currentTarget.style.transform="translateY(0)";}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <span style={{fontSize:13}}>🍳</span>
+          <span style={{fontSize:13,letterSpacing:"0.1em",textTransform:"uppercase",color:"#e8ddd0"}}>Recipe Ideas</span>
+          {customRecipes.length > 0 && <span style={{fontSize:12,color:"#c9a96e",background:"#c9a96e15",border:"1px solid #c9a96e33",borderRadius:4,padding:"1px 7px"}}>{customRecipes.length} saved</span>}
+        </div>
+        <span style={{fontSize:12,color:"#c9a96e",letterSpacing:"0.08em"}}>Vedi tutto →</span>
+      </div>
+
+      {/* Custom recipes mini preview */}
+      {customRecipes.length > 0 && (
+        <div style={{display:"flex",flexDirection:"column",gap:6}}>
+          <p style={{margin:"0 0 4px",fontSize:13,letterSpacing:"0.12em",textTransform:"uppercase",color:"#444"}}>Le mie Ricette</p>
+          {customRecipes.slice(0,2).map((r,i)=>(
+            <div key={i} style={{display:"flex",alignItems:"center",gap:10,background:"#0d0d0d",border:"1px solid #1a1a1a",borderRadius:8,padding:"8px 12px"}}>
+              {r.image
+                ? <img src={r.image} alt={r.name} style={{width:32,height:32,borderRadius:6,objectFit:"cover",flexShrink:0}}/>
+                : <span style={{fontSize:13,flexShrink:0}}>📋</span>
+              }
+              <span style={{flex:1,fontSize:12,color:"#c8c0b0"}}>{r.name}</span>
+              {r.time && <span style={{fontSize:12,color:"#444"}}>⏱ {r.time}</span>}
+            </div>
+          ))}
+          {customRecipes.length > 2 && <div style={{fontSize:12,color:"#444",paddingLeft:4}}>+{customRecipes.length-2} altre ricette salvate</div>}
+        </div>
+      )}
+
+      {!recipes && !loading && !error && (
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+          <p style={{margin:0,fontSize:13,color:"#444",lineHeight:1.5}}>Basato su {pantry.length} articoli in dispensa</p>
+          <button onClick={quickGenerate} style={{...PB, padding:"7px 16px", fontSize:12, flexShrink:0}}>✦ Suggerisci</button>
+        </div>
+      )}
+
+      {loading && (
+        <div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0"}}>
+          <span style={{fontSize:12,color:"#555",letterSpacing:"0.06em",animation:"pulse 1.4s ease-in-out infinite"}}>✦ Ricerca ricette...</span>
+          <style>{`@keyframes pulse{0%,100%{opacity:0.4}50%{opacity:1}}`}</style>
+        </div>
+      )}
+
+      {error && (
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+          <span style={{fontSize:13,color:"#f87171"}}>{error}</span>
+          <button onClick={quickGenerate} style={{...PB,padding:"7px 16px",fontSize:12,flexShrink:0}}>Riprova</button>
+        </div>
+      )}
+
+      {recipes && Array.isArray(recipes) && recipes.length > 0 && (
+        <div>
+          <p style={{margin:"0 0 8px",fontSize:13,letterSpacing:"0.12em",textTransform:"uppercase",color:"#444"}}>Suggerimenti AI</p>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+            {recipes.map((r,i)=>(
+              <div key={i} style={{background:"#0d0d0d",border:"1px solid #1a1a1a",borderRadius:10,padding:"14px 14px 12px",display:"flex",flexDirection:"column",gap:6}}>
+                <span style={{fontSize:13,lineHeight:1}}>{r.emoji}</span>
+                <span style={{fontSize:12,color:"#d8d0c0",lineHeight:1.3,fontWeight:500}}>{r.name}</span>
+                <span style={{fontSize:12,color:"#555"}}>⏱ {r.time}</span>
+                <span style={{fontSize:12,color:"#4a4a4a",lineHeight:1.4}}>{r.description}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{marginTop:"auto",paddingTop:8,borderTop:"1px solid #181818",fontSize:12,color:"#3a3a3a"}}>Clicca per esplorare le ricette e crearne di nuove</div>
+    </div>
+  );
+}
+
+
+// ─── PERSISTENT STORAGE ───────────────────────────────────────────────────────
+const DATA_VERSION = "v3";
+function loadKey(key, fallback) {
+  try {
+    const ver = localStorage.getItem("dispensa_version");
+    if (ver !== DATA_VERSION) {
+      localStorage.setItem("dispensa_version", DATA_VERSION);
+      localStorage.removeItem("dispensa_" + key);
+      return fallback;
+    }
+    const raw = localStorage.getItem("dispensa_" + key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch { return fallback; }
+}
+function saveKey(key, value) {
+  try { localStorage.setItem("dispensa_" + key, JSON.stringify(value)); } catch {}
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+export default function App() {
+  const [ready, setReady]                     = useState(false);
+  const [pantry, setPantryRaw]                = useState([]);
+  const [groceryList, setGroceryListRaw]      = useState([]);
+  const [overlay, setOverlay]                 = useState(null);
+  const [previewRecipes, setPreviewRecipes]   = useState(null);
+  const [customRecipes, setCustomRecipesRaw]  = useState([
+    {
+      id: 9001, custom: true, mealType: "Antipasti",
+      name: "Bruschette al pomodoro", time: "15 min", difficulty: "Facile",
+      description: "Fette di pane tostato condite con pomodorini freschi, aglio, basilico e olio d'oliva.",
+      ingredients: ["500 g - Pomodorini","8 fette - Pane","1 ciuffo - Basilico","1 spicchio - Aglio","Q.B - Olio d'oliva","Q.B - Origano","Q.B - Sale","Q.B - Pepe"],
+      steps: ["Tagliare il pane a fette; tostare/grigliare le fette su entrambi i lati fino a doratura.","Strofinare il pane caldo con lo spicchio d'aglio.","Lavare i pomodorini e tagliarli a fettine.","Condire i pomodorini con sale, pepe, origano, basilico spezzettato e olio.","Distribuire il condimento di pomodorini sulle fette di pane tostato.","Servire subito, calda o tiepida."],
+      notes: "In alternativa, le bruschette possono essere preparate con altri ingredienti, offrendo così varianti adatte a ogni palato.", image: null,
+    },
+    {
+      id: 9002, custom: true, mealType: "Antipasti",
+      name: "Bruschette con prosciutto crudo e fichi", time: "15 min", difficulty: "Facile",
+      description: "Bruschette con ricotta, prosciutto crudo, fichi caramellati al miele e noci.",
+      ingredients: ["8 fette - Pane","Q.B - Ricotta","Q.B - Prosciutto crudo","Q.B - Fichi","Q.B - Noci","Q.B - Miele","Q.B - Olio d'oliva","Q.B - Sale"],
+      steps: ["Tagliare il pane a fette; tostare/grigliare le fette su entrambi i lati fino a doratura.","Tagliare i fichi a spicchi e riscaldare in un pentolino con del miele a fuoco medio/basso.","Spalmare la ricotta sulle fette tostate di pane.","Versare un filo d'olio e un pizzico di sale sulla ricotta.","Posizionare una fetta di prosciutto su ogni fetta di pane.","Mettere un po' di fichi caldi con il miele sulle fette di pane.","Spezzettare un po' di noci da mettere sulle bruschette (se desiderato).","Servire subito, calda o tiepida."],
+      notes: null, image: null,
+    },
+    {
+      id: 9003, custom: true, mealType: "Pranzo/Cena",
+      name: "Ragù alla Bolognese", time: "2 h 40 min", difficulty: "Media",
+      description: "Classico ragù di carne macinata con soffritto, vino rosso e passata, cotto lentamente.",
+      ingredients: ["400 g - Macinato di manzo","200 g - Passata di pomodoro","60 g - Sedano","60 g - Carote","60 g - Cipolle","1 bicchiere - Vino rosso","3 cucchiai - Olio d'oliva","Q.B - Sale","Q.B - Pepe"],
+      steps: ["Tritare finemente cipolla, sedano e carote mentre l'olio si riscalda in una casseruola.","Mettere il trito di verdure nella casseruola e lasciare appassire il battuto lentamente a calore medio-basso.","Unire la carne macinata e lasciare cuocere per 10 minuti, poi aggiungere il vino rosso e lasciare evaporare l'alcol.","Versare anche la passata di pomodoro.","Coprire con il coperchio e cuocere a fuoco medio-basso per 2 ore, mescolando di tanto in tanto.","A metà cottura regolare di sale e pepe.","A fine cottura il ragù dovrà risultare di un bel colore arancione scuro."],
+      notes: "In aggiunta, si possono utilizzare 150 g di pancetta fresca prima del trito di verdure per aggiungere sapore. Se il ragù sembra un po' secco, è possibile aggiungere del brodo vegetale per renderlo più liquido.", image: null,
+    },
+    {
+      id: 9004, custom: true, mealType: "Pranzo/Cena",
+      name: "Pasta e pomodorini", time: "20 min", difficulty: "Facile",
+      description: "Spaghetti mantecati con sugo di pomodorini datterini freschi, aglio e basilico.",
+      ingredients: ["500 g - Pomodorini datterini","400 g - Spaghetti","1 ciuffo - Basilico","1 spicchio - Aglio","Q.B - Olio d'oliva","Q.B - Parmigiano","Q.B - Sale"],
+      steps: ["Mettere sul fuoco una pentola con l'acqua per cuocere la pasta; al bollore salare.","Lavare i pomodorini e dividerli a metà.","In un tegame versare l'olio e scaldare; aggiungere l'aglio intero sbucciato e soffriggere.","Aggiungere i datterini e cuocere a fuoco medio per circa 10 minuti.","Nel frattempo lessare gli spaghetti al dente.","Una volta pronto il sugo, aggiungere parte delle foglioline di basilico.","Scolare gli spaghetti al dente conservando un paio di mestoli di acqua di cottura.","A fuoco medio-basso terminare la cottura in tegame, mantecando gli spaghetti con il sugo, aggiungendo acqua di cottura se necessario."],
+      notes: "La stessa procedura vale per una semplice pasta al pomodoro, basta utilizzare una passata di pomodoro o i pomodori pelati (molto meglio i pelati, fidati).", image: null,
+    },
+    {
+      id: 9005, custom: true, mealType: "Pranzo/Cena",
+      name: "Pasta Aglio, Olio e Peperoncino", time: "20 min", difficulty: "Facile",
+      description: "Spaghetti classici con aglio dorato, olio extravergine e peperoncino.",
+      ingredients: ["400 g - Spaghetti","4 spicchi - Aglio","Q.B - Olio d'oliva","Q.B - Peperoncino","Q.B - Sale"],
+      steps: ["Mettere sul fuoco una pentola con l'acqua per cuocere la pasta; al bollore salare.","Sbucciare l'aglio e tagliarlo a fettine sottili.","In un tegame versare l'olio e scaldare; aggiungere l'aglio e soffriggere.","Aggiungere un po' di peperoncino in polvere e continuare a soffriggere l'aglio.","Scolare gli spaghetti al dente conservando un paio di mestoli di acqua di cottura.","A fuoco medio-basso terminare la cottura in tegame con l'olio, aggiungendo acqua di cottura se necessario."],
+      notes: "Non esagerare con il peperoncino. Il piccante non deve sovrastare il sapore dell'aglio.", image: null,
+    },
+    {
+      id: 9006, custom: true, mealType: "Antipasti",
+      name: "Crêpe Salate", time: "25 min", difficulty: "Facile",
+      description: "Crêpe farcite con uovo, Emmental, rucola e prosciutto crudo.",
+      ingredients: ["500 g - Latte intero","250 g - Farina 00","40 g - Burro","3 - Uova medie","Q.B - Uova medie (per farcire)","Q.B - Prosciutto crudo","Q.B - Emmental","Q.B - Rucola"],
+      steps: ["In una ciotola sbattere le uova, aggiungere il latte e mescolare fino a ottenere un composto omogeneo.","Unire il burro fuso e mescolare.","Setacciare la farina nella ciotola e incorporarla mescolando con una frusta fino a eliminare i grumi.","Scaldare una crepiera (o padella antiaderente) e ungerla con burro.","Versare un mestolo di impasto e distribuirlo uniformemente. Cuocere 1 minuto a fuoco medio-basso su entrambi i lati.","Dopo la cottura, aggiungere un uovo, i pezzi di Emmental, rucola e il prosciutto.","Attendere che l'uovo si cuocia, aggiustare di sale e pepe.","Piegare i lati della crêpe, schiacciando leggermente per mantenerla chiusa (fare attenzione a non coprire il tuorlo). Rimuovere dal fuoco."],
+      notes: "In alternativa alla farcitura indicata, è possibile utilizzare altre farciture a piacere.", image: null,
+    },
+    {
+      id: 9007, custom: true, mealType: "Dolci",
+      name: "Crostata", time: "1 h 20 min", difficulty: "Media",
+      description: "Crostata classica con pasta frolla e marmellata, coperta con strisce di impasto.",
+      ingredients: ["500 g - Farina 00","200 g - Zucchero a velo","250 g - Burro","2 - Uova medie","500 g - Marmellata"],
+      steps: ["Mescolare la farina e il burro freddo a pezzetti, fino a ottenere un composto sabbioso.","Aggiungere lo zucchero a velo e le uova leggermente sbattute. Mescolare per amalgamare.","Lasciare rassodare in frigorifero per circa 1 ora.","Stendere una parte della pasta col mattarello su una teglia e punzecchiare il fondo con una forchetta. Creare i bordi.","Farcire la crostata con la marmellata e coprire con delle strisce di impasto.","Cuocere in forno statico sul ripiano basso a 170°C per 50 minuti."],
+      notes: "Con l'avanzo dell'impasto si possono fare dei biscotti di diverse misure, che in pochi minuti in forno saranno pronti.", image: null,
+    },
+    {
+      id: 9008, custom: true, mealType: "Dolci",
+      name: "Crostata di Fichi, Cioccolato e Noci", time: "1 h 20 min", difficulty: "Media",
+      description: "Crostata con pasta frolla farcita con marmellata di fichi, cioccolato fondente e noci.",
+      ingredients: ["500 g - Farina 00","200 g - Zucchero a velo","250 g - Burro","2 - Uova medie","500 g - Marmellata di fichi","100 g - Cioccolato fondente","Q.B - Noci","Q.B - Fichi"],
+      steps: ["Mescolare la farina e il burro freddo a pezzetti, fino a ottenere un composto sabbioso.","Aggiungere lo zucchero a velo e le uova leggermente sbattute. Mescolare per amalgamare.","Lasciare rassodare in frigorifero per circa 1 ora.","Stendere una parte della pasta col mattarello su una teglia e punzecchiare il fondo con una forchetta. Creare i bordi.","Tagliare finemente il cioccolato e spezzettare le noci. Mischiarli insieme alla marmellata di fichi.","Farcire la crostata, coprire con strisce di impasto e disporre sopra i fichi tagliati.","Cuocere in forno statico sul ripiano basso a 170°C per 50 minuti."],
+      notes: null, image: null,
+    },
+    {
+      id: 9009, custom: true, mealType: "Dolci",
+      name: "Torta Pere e Cioccolato", time: "1 h 15 min", difficulty: "Media",
+      description: "Torta soffice al cioccolato fondente con pere disposte sopra l'impasto.",
+      ingredients: ["200 g - Farina 00","100 g - Zucchero","170 g - Burro","200 g - Cioccolato fondente","4 - Uova","5 - Pere","8 g - Lievito per dolci"],
+      steps: ["Tritare il cioccolato fondente e scioglierlo a bagnomaria. Una volta fuso, spegnere il fuoco e unire il burro a temperatura ambiente.","Separare gli albumi e i tuorli in 2 ciotole e montare gli albumi fino a ottenere una spuma morbida.","Aggiungere lo zucchero ai tuorli e montare il composto. Versare a filo il cioccolato fuso.","Setacciare farina e lievito nella ciotola e mescolare bene il tutto.","Incorporare gli albumi mescolando energicamente.","Versare l'impasto in una tortiera imburrata e disporre sopra le pere tagliate.","Cuocere in forno statico a 180°C per circa 45 minuti. Fare la prova dello stecchino prima di sfornare."],
+      notes: "Le pere possono essere inserite anche all'interno della torta, tenendo da parte metà dell'impasto e versandolo dopo aver disposto le pere all'interno della tortiera.", image: null,
+    },
+    {
+      id: 9010, custom: true, mealType: "Dolci",
+      name: "Torta Caprese", time: "1 h 15 min", difficulty: "Media",
+      description: "Dolce tipico di Capri, senza farina, umido e fondente con cioccolato, mandorle e nocciole.",
+      ingredients: ["170 g - Zucchero a velo","170 g - Burro ammorbidito","5 - Uova","170 g - Cioccolato fondente","85 g - Mandorle pelate in polvere","85 g - Nocciole spellate in polvere","25 g - Fecola di patate","14 g - Cacao amaro","4 g - Lievito in polvere","1 baccello - Vaniglia (semi)","1 pizzico - Sale fino"],
+      steps: ["Montare il burro con metà dello zucchero e i semi di vaniglia fino a ottenere una crema spumosa; aggiungere un pizzico di sale e incorporare gradualmente i tuorli.","Montare gli albumi con lo zucchero a velo rimasto fino a ottenere una massa lucida e soffice.","Ridurre le mandorle e le nocciole in polvere e grattugiare il cioccolato.","In una ciotola mescolare mandorle, nocciole, cioccolato, cacao, fecola e lievito.","Incorporare gli albumi montati al composto, alternandoli con le polveri e mescolando dal basso verso l'alto con delicatezza.","Cuocere in forno ventilato a 170°C per circa 45 minuti.","Spolverare la superficie con zucchero a velo prima di servire."],
+      notes: "Dolce tipico dell'isola di Capri, nato da un errore di un pasticcere che dimenticò la farina: da qui la sua consistenza umida, fondente e naturalmente senza glutine.", image: null,
+    },
+    {
+      id: 9011, custom: true, mealType: "Dolci",
+      name: "Tiramisù", time: "40 min", difficulty: "Media",
+      description: "Il classico tiramisù con crema di mascarpone, savoiardi al caffè e cacao.",
+      ingredients: ["500 g - Mascarpone","300 g - Savoiardi","100 g - Zucchero","4 - Uova","Q.B - Caffè","Q.B - Cacao amaro"],
+      steps: ["Preparare il caffè e lasciare raffreddare.","Separare tuorli e albumi. Montare i tuorli con metà dello zucchero fino a ottenere un composto chiaro.","Incorporare ai tuorli il mascarpone poco alla volta.","Montare gli albumi con il resto dello zucchero a neve ferma.","Unire un po' di albumi alla crema di tuorli e mascarpone per stemperare, poi aggiungere il resto delicatamente.","Stendere uno strato di crema nella teglia. Inzuppare velocemente i savoiardi nel caffè e disporli sopra la crema.","Coprire con altra crema, poi savoiardi, e terminare con crema.","Spolverare con cacao. Riporre in frigo almeno 2 ore."],
+      notes: null, image: null,
+    },
+    {
+      id: 9012, custom: true, mealType: "Dolci",
+      name: "Panna Cotta", time: "35 min", difficulty: "Facile",
+      description: "Panna cotta alla vaniglia con gelatina, da servire capovolta con coulis di frutti rossi.",
+      ingredients: ["500 g - Panna fresca liquida","80 g - Zucchero","8 g - Gelatina in fogli (4 fogli da 2 g)","1 - Baccello di vaniglia","Q.B - Coulis di frutti rossi (opzionale)","Q.B - Frutta fresca (opzionale)","Q.B - Scaglie di cioccolato (opzionale)"],
+      steps: ["Mettere a mollo i fogli di gelatina in acqua fredda per 10-15 minuti.","Incidere il baccello di vaniglia e prelevare i semi.","In un pentolino unire la panna liquida con lo zucchero, i semi e il baccello di vaniglia. Scaldare a fuoco basso fino a sfiorare il bollore; togliere il baccello.","Scolare la gelatina ammorbidita e unirla al composto caldo; mescolare finché non si scioglie completamente.","Versare il composto negli stampini (150 ml ciascuno). Lasciare raffreddare a temperatura ambiente, poi trasferire in frigorifero per almeno 5 ore.","Al momento di servire, immergere gli stampini per qualche istante in acqua calda, poi capovolgere su un piatto.","Guarnire con coulis di lamponi, frutta fresca o scaglie di cioccolato a piacere."],
+      notes: null, image: null,
+    },
+    {
+      id: 9013, custom: true, mealType: "Dolci",
+      name: "Torta di Lime", time: "1 h 15 min", difficulty: "Media",
+      description: "Torta fresca con base di biscotti, crema al latte condensato e lime, con panna montata.",
+      ingredients: ["395 g - Latte condensato","200 ml - Panna da montare","200 g - Biscotti digestivi","100 g - Zucchero","100 g - Burro","4 - Lime","Q.B - Scorza di lime","3 - Uova (solo albume, per la meringa opzionale)","Q.B - Zucchero (per la meringa opzionale)"],
+      steps: ["Tritare finemente i biscotti e mescolare con il burro fuso.","Foderare fondo e bordi di uno stampo con il composto di biscotti, pressare bene.","Cuocere in forno preriscaldato a 200°C per circa 20 minuti, finché leggermente dorata. Lasciare raffreddare completamente.","Montare la panna. Mescolare il latte condensato con il succo di lime fino a ottenere una crema densa.","Incorporare la panna montata alla crema. Versare sulla base cotta e raffreddata.","Livellare, decorare con scorza di lime. Riporre in frigo almeno 2 ore prima di servire."],
+      notes: "Per la versione con la meringa: montare 3 albumi con mezza tazza di zucchero fino a neve ferma. Coprire la torta con la meringa, cuocere in forno caldo per circa 10 minuti finché dorata. Servire ben fredda.", image: null,
+    },
+    {
+      id: 9014, custom: true, mealType: "Dolci",
+      name: "Crêpe Dolce", time: "25 min", difficulty: "Facile",
+      description: "Crêpe dolci farcite con zucchero e succo di limone, leggere e profumate.",
+      ingredients: ["500 g - Latte intero","250 g - Farina 00","40 g - Burro","3 - Uova medie","Q.B - Zucchero (per farcire)","Q.B - Succo di limone (per farcire)"],
+      steps: ["In una ciotola sbattere le uova, aggiungere il latte e mescolare fino a ottenere un composto omogeneo.","Unire il burro fuso e mescolare.","Setacciare la farina nella ciotola e incorporarla mescolando con una frusta fino a eliminare i grumi.","Scaldare una crepiera (o padella antiaderente) e ungerla con burro.","Versare un mestolo di impasto e distribuirlo uniformemente. Cuocere 1 minuto a fuoco medio-basso su entrambi i lati.","Dopo la cottura, aggiungere velocemente lo zucchero e il succo di limone.","Piegare la crêpe e rimuovere dal fuoco."],
+      notes: "In alternativa alla farcitura indicata, è possibile utilizzare altre farciture a piacere.", image: null,
+    },
+    {
+      id: 9015, custom: true, mealType: "Dolci",
+      name: "Biscotti di Natale (Gingerbread)", time: "1 h 5 min", difficulty: "Media",
+      description: "Biscotti speziati natalizi con zenzero, cannella e chiodi di garofano, decorati con glassa.",
+      ingredients: ["350 g - Farina 00","160 g - Zucchero","110 g - Burro","1 - Uovo","50 g - Miele","5 g - Zenzero in polvere","5 g - Cannella in polvere","1 cucchiaino - Bicarbonato","1 pizzico - Chiodi di garofano macinati","1 pizzico - Noce moscata","1 pizzico - Sale fino","150 g - Zucchero a velo (per glassa)","1 - Albume (per glassa)"],
+      steps: ["In una ciotola mescolare farina, spezie, bicarbonato e sale.","In un'altra ciotola lavorare burro, zucchero e miele fino a ottenere un composto cremoso.","Aggiungere l'uovo e poi gli ingredienti secchi. Impastare fino a formare una palla liscia.","Avvolgere l'impasto nella pellicola e far riposare in frigo per circa 1 ora.","Stendere la pasta a 5 mm di spessore e ritagliare i biscotti con le formine.","Disporli su una teglia con carta forno e cuocere a 180°C per 12-15 minuti.","Per la glassa: montare l'albume e incorporare gradualmente lo zucchero a velo. Trasferire in un sac-à-poche e decorare i biscotti a piacere."],
+      notes: null, image: null,
+    },
+    {
+      id: 9016, custom: true, mealType: "Dolci",
+      name: "Cookies", time: "1 h", difficulty: "Facile",
+      description: "Cookies morbidi con gocce di cioccolato fondente, croccanti fuori e soffici dentro.",
+      ingredients: ["250 g - Farina 00","90 g - Zucchero","90 g - Zucchero di canna","150 g - Burro","1 - Uovo","200 g - Gocce di cioccolato fondente","5 g - Lievito","1 pizzico - Sale fino"],
+      steps: ["In una ciotola mescolare lo zucchero e lo zucchero di canna con il burro morbido fino ad amalgamare.","Aggiungere l'uovo intero e continuare a mescolare fino a ottenere un composto omogeneo.","In un'altra ciotola setacciare la farina con il lievito e il sale. Versare le polveri nel composto di burro e mescolare con una spatola.","Aggiungere le gocce di cioccolato e amalgamare.","Coprire con pellicola e far rassodare in frigorifero per 30 minuti.","Formare delle palline da circa 50 g ciascuna senza compattarle troppo. Disporle su una teglia con carta forno, ben distanziate.","Cuocere in forno statico preriscaldato a 165°C per 25-30 minuti nella griglia centrale."],
+      notes: null, image: null,
+    },
+    {
+      id: 9017, custom: true, mealType: "Dolci",
+      name: "Banana Bread", time: "1 h", difficulty: "Facile",
+      description: "Pane dolce alle banane mature con gocce di cioccolato, soffice e profumato.",
+      ingredients: ["450 g (circa 4) - Banane mature","200 g - Farina 00","120 g - Zucchero","120 g - Burro morbido","2 - Uova","100 g - Gocce di cioccolato fondente","6 g - Lievito","3 g - Bicarbonato","1 cucchiaino - Cannella","1 pizzico - Sale fino"],
+      steps: ["Sbucciare le banane e ridurle in purea con una forchetta.","Lavorare il burro morbido con lo zucchero usando le fruste fino a ottenere una crema omogenea; aggiungere le uova una alla volta.","Aggiungere la purea di banane e mescolare con una spatola per amalgamare.","Setacciare farina, lievito, bicarbonato, cannella e sale; incorporare le polveri mescolando delicatamente, e alla fine unire le gocce di cioccolato.","Versare l'impasto nello stampo imburrato e infarinato, livellare la superficie e praticare un'incisione al centro con un coltello.","Cuocere in forno statico preriscaldato a 180°C per circa 60 minuti."],
+      notes: null, image: null,
+    },
+    {
+      id: 9018, custom: true, mealType: "Dolci",
+      name: "Torta Pernk", time: "55 min", difficulty: "Media",
+      description: "Torta speziata con cacao, miele e mix di spezie pernk, glassata con marmellata e cioccolato.",
+      ingredients: ["300 g - Farina 00","200 g - Zucchero","250 ml - Latte tiepido","100 ml - Olio di semi di girasole","2 - Uova","20 g - Cacao amaro","40 g - Miele","4 g - Mix di spezie pernk","8 g - Lievito","1 pizzico - Sale","150 g - Marmellata (per la finitura)","120 g - Cioccolato fondente (per la finitura)","20 g - Burro (per la finitura)"],
+      steps: ["In una ciotola montare le uova con lo zucchero fino a ottenere un composto chiaro e spumoso.","Aggiungere miele, olio e latte, mescolando bene con una frusta.","In un'altra ciotola setacciare farina, cacao, lievito, sale e spezie.","Unire gradualmente gli ingredienti secchi a quelli liquidi, mescolando fino a ottenere una pastella liscia.","Cuocere in forno statico a 180°C per circa 30 minuti.","Spalmare la marmellata sulla superficie ancora tiepida in uno strato uniforme.","Sciogliere il cioccolato con il burro a bagnomaria e versarlo sopra la marmellata."],
+      notes: "Mix spezie pernk (fatta in casa): 1 cucchiaino cannella + ½ cucchiaino chiodi di garofano + ½ cucchiaino anice + ½ cucchiaino zenzero + ½ cucchiaino noce moscata + scorza di limone grattugiata.", image: null,
+    },
+  ]);
+  const [toast, setToast]                     = useState(null); // {message, onUndo}
+
+
+  // ── Load persisted data on mount ──
+  useEffect(() => {
+    const p = loadKey("pantry", SAMPLE_PANTRY);
+    const g = loadKey("groceryList", SAMPLE_GROCERY);
+    const r = loadKey("customRecipes", null);
+    setPantryRaw(p);
+    setGroceryListRaw(g);
+    if (r !== null) setCustomRecipesRaw(r);
+    setReady(true);
+  }, []);
+
+  // ── Wrapped setters that also persist ──
+  const setPantry = useCallback((updater) => {
+    setPantryRaw(prev => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      saveKey("pantry", next);
+      return next;
+    });
+  }, []);
+
+  const setGroceryList = useCallback((updater) => {
+    setGroceryListRaw(prev => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      saveKey("groceryList", next);
+      return next;
+    });
+  }, []);
+
+  const setCustomRecipes = useCallback((updater) => {
+    setCustomRecipesRaw(prev => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      saveKey("customRecipes", next);
+      return next;
+    });
+  }, []);
+
+  const showToast = useCallback((message, onUndo) => {
+    setToast({ message, onUndo });
+  }, []);
+
+  const font = "'Palatino Linotype','Book Antiqua',Palatino,serif";
+
+  if (!ready) return (
+    <div style={{ minHeight:"100vh", background:"#0a0a0a", display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'Palatino Linotype','Book Antiqua',Palatino,serif" }}>
+      <div style={{ textAlign:"center", color:"#333" }}>
+        <div style={{ fontSize:32, marginBottom:16 }}>🏠</div>
+        <p style={{ fontSize:13, letterSpacing:"0.15em", textTransform:"uppercase" }}>Caricamento...</p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{ minHeight:"100vh", background:"#0a0a0a", fontFamily:font, color:"#e8ddd0" }}>
+      {toast && <UndoToast message={toast.message} onUndo={()=>{ toast.onUndo(); setToast(null); }} onDismiss={()=>setToast(null)}/>}
+      {/* ── HEADER ── */}
+      <div style={{ padding:"32px 28px 24px", borderBottom:"1px solid #161616" }}>
+        <div style={{ maxWidth:900, margin:"0 auto", display:"flex", alignItems:"flex-end", justifyContent:"space-between" }}>
+          <div>
+            <div style={{ display:"flex", alignItems:"baseline", gap:12, marginBottom:4 }}>
+              <h1 style={{ margin:0, fontSize:28, fontWeight:400, letterSpacing:"0.16em", textTransform:"uppercase", color:"#e8ddd0" }}>Pantry</h1>
+              <span style={{ color:"#c9a96e", fontSize:14, letterSpacing:"0.28em", textTransform:"uppercase" }}>& Kitchen</span>
+            </div>
+            <p style={{ margin:0, color:"#3a3a3a", fontSize:13, letterSpacing:"0.05em" }}>Your home kitchen, organized.</p>
+          </div>
+          <div style={{ textAlign:"right" }}>
+            <div style={{ fontSize:12, color:"#333", letterSpacing:"0.05em" }}>{new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── DASHBOARD ── */}
+      <div style={{ maxWidth:900, margin:"0 auto", padding:"28px 28px" }}>
+        <div className="dashboard-row" style={{ display:"flex", gap:16, marginBottom:16 }}>
+          <PantryCard  pantry={pantry}           onClick={()=>setOverlay("pantry")}  />
+          <GroceryCard groceryList={groceryList} onClick={()=>setOverlay("grocery")} />
+        </div>
+        <RecipesCard pantry={pantry} groceryList={groceryList} onClick={()=>setOverlay("recipes")} recipes={previewRecipes} setRecipes={setPreviewRecipes} customRecipes={customRecipes} />
+      </div>
+
+      {/* ── OVERLAYS ── */}
+      {overlay==="pantry" && (
+        <Overlay title="Dispensa" emoji="🏠" onClose={()=>setOverlay(null)}>
+          <PantryFull pantry={pantry} setPantry={setPantry} setGroceryList={setGroceryList} showToast={showToast}/>
+        </Overlay>
+      )}
+      {overlay==="grocery" && (
+        <Overlay title="Lista della Spesa" emoji="🛒" onClose={()=>setOverlay(null)}>
+          <GroceryFull groceryList={groceryList} setGroceryList={setGroceryList} setPantry={setPantry} showToast={showToast}/>
+        </Overlay>
+      )}
+      {overlay==="recipes" && (
+        <Overlay title="Ricette" emoji="🍳" onClose={()=>setOverlay(null)}>
+          <RecipesFull pantry={pantry} groceryList={groceryList} setGroceryList={setGroceryList} initialRecipes={previewRecipes} customRecipes={customRecipes} setCustomRecipes={setCustomRecipes}/>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+</body>
+</html>

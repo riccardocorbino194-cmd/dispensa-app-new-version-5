@@ -1,0 +1,10 @@
+{
+  "name": "Dispensa & Cucina",
+  "short_name": "Dispensa",
+  "description": "Gestisci la tua dispensa, lista della spesa e ricette",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "orientation": "portrait"
+}
